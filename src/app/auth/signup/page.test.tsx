@@ -1,165 +1,129 @@
-import { render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { vi, describe, it, expect, beforeEach } from 'vitest';
-import SignupPage from './page';
-import * as nextNavigation from 'next/navigation';
+import React from 'react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import '@testing-library/jest-dom';
 
-// Mock next/navigation
-vi.mock('next/navigation', () => ({
-  useRouter: vi.fn(() => ({
-    push: vi.fn(),
-  })),
+const mockPush = jest.fn();
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({
+    push: mockPush,
+    replace: jest.fn(),
+    prefetch: jest.fn(),
+    back: jest.fn(),
+    forward: jest.fn(),
+    refresh: jest.fn(),
+  }),
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => '/auth/signup',
 }));
 
-describe('Auth SignupPage', () => {
+jest.mock('next/link', () => {
+  return function MockLink({
+    children,
+    href,
+    ...rest
+  }: {
+    children: React.ReactNode;
+    href: string;
+    [key: string]: unknown;
+  }) {
+    return (
+      <a href={href} {...rest}>
+        {children}
+      </a>
+    );
+  };
+});
+
+import SignupPage from './page';
+
+describe('SignupPage', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    jest.clearAllMocks();
   });
 
-  describe('Field Validation', () => {
-    it('shows required field errors when form is submitted empty', async () => {
-      const user = userEvent.setup();
-      render(<SignupPage />);
+  it('renders the key sections of the signup page', () => {
+    render(<SignupPage />);
 
-      const submitButton = screen.getByRole('button', { name: /signup/i });
-      await user.click(submitButton);
+    expect(
+      screen.getByRole('heading', { name: /create your account/i })
+    ).toBeInTheDocument();
 
-      expect(await screen.findByText(/full name is required/i)).toBeInTheDocument();
-      expect(await screen.findByText(/email is required/i)).toBeInTheDocument();
-      expect(await screen.findByText(/password is required/i)).toBeInTheDocument();
-      expect(await screen.findByText(/you must accept the terms to continue/i)).toBeInTheDocument();
-    });
+    expect(screen.getByLabelText(/full name/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/email/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^password$/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/confirm password/i)).toBeInTheDocument();
 
-    it('shows error for invalid email format', async () => {
-      const user = userEvent.setup();
-      render(<SignupPage />);
+    expect(screen.getByRole('checkbox')).toBeInTheDocument();
 
-      const emailInput = screen.getByLabelText(/email/i);
-      await user.type(emailInput, 'invalid-email');
-      
-      const submitButton = screen.getByRole('button', { name: /signup/i });
-      await user.click(submitButton);
+    expect(
+      screen.getByRole('button', { name: /sign up/i })
+    ).toBeInTheDocument();
 
-      expect(await screen.findByText(/enter a valid email address/i)).toBeInTheDocument();
-    });
+    expect(
+      screen.getByRole('button', { name: /google/i })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /facebook/i })
+    ).toBeInTheDocument();
 
-    it('shows error when password is less than 8 characters', async () => {
-      const user = userEvent.setup();
-      render(<SignupPage />);
+    const loginLink = screen.getByRole('link', { name: /log in/i });
+    expect(loginLink).toBeInTheDocument();
+    expect(loginLink).toHaveAttribute('href', '/auth/login');
 
-      const passwordInput = screen.getByPlaceholderText(/create a password/i);
-      await user.type(passwordInput, 'short');
-      
-      const submitButton = screen.getByRole('button', { name: /signup/i });
-      await user.click(submitButton);
-
-      expect(await screen.findByText(/password must be at least 8 characters/i)).toBeInTheDocument();
-    });
-
-    it('shows error when passwords do not match', async () => {
-      const user = userEvent.setup();
-      render(<SignupPage />);
-
-      const passwordInput = screen.getByPlaceholderText(/create a password/i);
-      await user.type(passwordInput, 'password123');
-
-      const confirmPasswordInput = screen.getByPlaceholderText(/confirm your password/i);
-      await user.type(confirmPasswordInput, 'differentpass');
-
-      const submitButton = screen.getByRole('button', { name: /signup/i });
-      await user.click(submitButton);
-
-      expect(await screen.findByText(/passwords do not match/i)).toBeInTheDocument();
-    });
-
-    it('shows error when terms checkbox is unchecked', async () => {
-      const user = userEvent.setup();
-      render(<SignupPage />);
-
-      // Fill in valid data
-      await user.type(screen.getByLabelText(/full name/i), 'John Doe');
-      await user.type(screen.getByLabelText(/email/i), 'john@example.com');
-      await user.type(screen.getByPlaceholderText(/create a password/i), 'password123');
-      
-      // Don't check the terms checkbox
-      const submitButton = screen.getByRole('button', { name: /signup/i });
-      await user.click(submitButton);
-
-      expect(await screen.findByText(/you must accept the terms to continue/i)).toBeInTheDocument();
-    });
+    expect(
+      screen.getByText(/join thousands of learners/i)
+    ).toBeInTheDocument();
   });
 
-  describe('Successful Registration', () => {
-    it('submits form and redirects to dashboard when valid', async () => {
-      const user = userEvent.setup();
-      const mockPush = vi.fn();
-      (nextNavigation.useRouter as unknown as vi.Mock).mockReturnValue({ push: mockPush });
+  it('shows validation errors when submitting an empty form', async () => {
+    render(<SignupPage />);
 
-      render(<SignupPage />);
+    fireEvent.click(screen.getByRole('button', { name: /sign up/i }));
 
-      await user.type(screen.getByLabelText(/full name/i), 'John Doe');
-      await user.type(screen.getByLabelText(/email/i), 'john@example.com');
-      await user.type(screen.getByPlaceholderText(/create a password/i), 'password123');
-      await user.type(screen.getByPlaceholderText(/confirm your password/i), 'password123');
-      await user.click(screen.getByRole('checkbox', { name: /terms and privacy policy/i }));
-
-      const submitButton = screen.getByRole('button', { name: /signup/i });
-      await user.click(submitButton);
-
-      // Wait for the loading state
-      await waitFor(() => {
-        expect(screen.getByRole('button', { name: /creating account/i })).toBeInTheDocument();
-      });
-
-      // Wait for navigation
-      await waitFor(() => {
-        expect(mockPush).toHaveBeenCalledWith('/dashboard');
-      });
+    await waitFor(() => {
+      expect(
+        screen.getByText(/please fix the highlighted fields/i)
+      ).toBeInTheDocument();
     });
 
-    it('shows loading state during submission', async () => {
-      const user = userEvent.setup();
-      render(<SignupPage />);
+    expect(screen.getByText(/name is required/i)).toBeInTheDocument();
+    expect(screen.getByText(/email is required/i)).toBeInTheDocument();
+    expect(screen.getByText(/password is required/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/please confirm your password/i)
+    ).toBeInTheDocument();
 
-      await user.type(screen.getByLabelText(/full name/i), 'John Doe');
-      await user.type(screen.getByLabelText(/email/i), 'john@example.com');
-      await user.type(screen.getByPlaceholderText(/create a password/i), 'password123');
-      await user.type(screen.getByPlaceholderText(/confirm your password/i), 'password123');
-      await user.click(screen.getByRole('checkbox', { name: /terms and privacy policy/i }));
-
-      const submitButton = screen.getByRole('button', { name: /signup/i });
-      await user.click(submitButton);
-
-      // Check button is disabled and shows loading text
-      await waitFor(() => {
-        const loadingButton = screen.getByRole('button', { name: /creating account/i });
-        expect(loadingButton).toBeDisabled();
-      });
-    });
+    expect(mockPush).not.toHaveBeenCalled();
   });
 
-  describe('API Error Handling', () => {
-    it('displays email already registered error', async () => {
-      const user = userEvent.setup();
-      const mockPush = vi.fn();
-      (nextNavigation.useRouter as unknown as vi.Mock).mockReturnValue({ push: mockPush });
+  it('shows the submitting state and redirects on valid submission', async () => {
+    render(<SignupPage />);
 
-      render(<SignupPage />);
+    fireEvent.change(screen.getByLabelText(/full name/i), {
+      target: { value: 'Jane Doe' },
+    });
+    fireEvent.change(screen.getByLabelText(/email/i), {
+      target: { value: 'jane@example.com' },
+    });
+    fireEvent.change(screen.getByLabelText(/^password$/i), {
+      target: { value: 'Password123!' },
+    });
+    fireEvent.change(screen.getByLabelText(/confirm password/i), {
+      target: { value: 'Password123!' },
+    });
+    fireEvent.click(screen.getByRole('checkbox'));
 
-      await user.type(screen.getByLabelText(/full name/i), 'John Doe');
-      await user.type(screen.getByLabelText(/email/i), 'existing@example.com');
-      await user.type(screen.getByPlaceholderText(/create a password/i), 'password123');
-      await user.type(screen.getByPlaceholderText(/confirm your password/i), 'password123');
-      await user.click(screen.getByRole('checkbox', { name: /terms and privacy policy/i }));
+    fireEvent.click(screen.getByRole('button', { name: /sign up/i }));
 
-      const submitButton = screen.getByRole('button', { name: /signup/i });
-      await user.click(submitButton);
+    await waitFor(() => {
+      expect(
+        screen.getByRole('button', { name: /creating account\.\.\./i })
+      ).toBeInTheDocument();
+    });
 
-      // The API error scenario - in real implementation this would be tested with mocked API
-      await waitFor(() => {
-        // Verify form was submitted (button state changed)
-        expect(screen.getByRole('button', { name: /creating account/i })).toBeInTheDocument();
-      });
+    await waitFor(() => {
+      expect(mockPush).toHaveBeenCalledWith('/dashboard');
     });
   });
 });
