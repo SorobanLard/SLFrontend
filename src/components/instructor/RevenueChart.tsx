@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import dynamic from 'next/dynamic';
 import type { TooltipProps } from 'recharts';
 import { Download } from 'lucide-react';
+import Link from 'next/link';
 import { format } from 'date-fns';
 import { formatUsdc } from '@/lib/utils';
 import { downloadCsv, toCsv } from '@/lib/utils/csv';
@@ -22,6 +23,10 @@ interface RevenueChartProps {
   rangeLabel?: string;
   /** CSV filename (without extension). Hides the export button when omitted. */
   exportFilename?: string;
+  /** Total revenue of the comparison period. Hides the comparison when omitted. */
+  previousTotal?: number;
+  /** Describes the comparison period, e.g. its date range */
+  comparisonLabel?: string;
 }
 
 /**
@@ -150,6 +155,8 @@ export function RevenueChart({
   height = 300,
   rangeLabel,
   exportFilename,
+  previousTotal,
+  comparisonLabel = 'previous period',
 }: RevenueChartProps) {
   const chartData = useMemo(() => {
     // Ensure data is sorted by date
@@ -180,15 +187,31 @@ export function RevenueChart({
         style={{ height }}
         className="flex items-center justify-center rounded-lg bg-semantic-bg-subtle border-2 border-dashed border-semantic-border"
       >
-        <p className="text-sm text-semantic-text-muted">
-          No revenue data available for the selected period
-        </p>
+        <div className="max-w-sm px-4 text-center">
+          <p className="text-sm font-medium text-semantic-text-body">
+            No revenue data available for the selected period
+          </p>
+          {rangeLabel && <p className="mt-1 text-xs text-semantic-text-muted">{rangeLabel}</p>}
+          <p className="mt-2 text-xs text-semantic-text-muted">
+            Revenue appears here once students purchase one of your published courses.
+          </p>
+          <Link href="/dashboard/instructor/courses" className="btn-secondary mt-3 inline-flex">
+            Manage courses
+          </Link>
+        </div>
       </div>
     );
   }
 
   return (
     <div className="w-full rounded-lg bg-semantic-bg-surface p-4">
+      {previousTotal !== undefined && (
+        <RevenueComparison
+          current={chartData.reduce((sum, d) => sum + d.revenue, 0)}
+          previous={previousTotal}
+          label={comparisonLabel}
+        />
+      )}
       {(rangeLabel || exportFilename) && (
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-3 overflow-x-auto">
           {rangeLabel && <p className="text-xs text-semantic-text-muted whitespace-nowrap">{rangeLabel}</p>}
@@ -211,5 +234,21 @@ export function RevenueChart({
         </div>
       </div>
     </div>
+  );
+}
+
+function RevenueComparison({ current, previous, label }: { current: number; previous: number; label: string }) {
+  let change: string;
+  if (previous === 0) {
+    change = current === 0 ? 'No change' : 'No revenue in comparison period';
+  } else {
+    const pct = ((current - previous) / previous) * 100;
+    change = `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
+  }
+  return (
+    <p className="mb-3 text-xs text-semantic-text-muted">
+      <span className="font-semibold text-semantic-text-body">{formatUsdc(current)}</span> this period vs{' '}
+      <span className="font-semibold text-semantic-text-body">{formatUsdc(previous)}</span> {label} ({change})
+    </p>
   );
 }

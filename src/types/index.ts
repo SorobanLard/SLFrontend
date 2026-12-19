@@ -102,6 +102,8 @@ export interface Course {
   totalRevenue: number;
   txHash: string | null;
   approvedAt: string | null;
+  /** Admin review rejection reason, when the course was rejected */
+  rejectionReason?: string | null;
   publishedAt?: string | null;
   createdAt: string;
   updatedAt: string;
