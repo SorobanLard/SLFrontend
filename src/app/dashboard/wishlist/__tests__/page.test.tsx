@@ -133,3 +133,36 @@ describe('WishlistPage bulk actions', () => {
     expect(screen.queryByRole('button', { name: /clear wishlist/i })).not.toBeInTheDocument();
   });
 });
+
+describe('WishlistPage page states', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    useCartStore.setState({ items: [] });
+    useWishlistStore.setState({ courseIds: ['c-1', 'c-2'] });
+    getCourse.mockReset();
+  });
+
+  it('renders the heading and no course cards while loading', () => {
+    getCourse.mockReturnValue(new Promise(() => {}));
+    renderPage();
+
+    expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
+    expect(screen.queryByTestId('course-card')).not.toBeInTheDocument();
+  });
+
+  it('renders saved courses under typical conditions', async () => {
+    getCourse.mockImplementation(async (id: string) => COURSES[id]);
+    renderPage();
+
+    expect(await screen.findByText('Tailoring Basics')).toBeInTheDocument();
+    expect(screen.getByText('Street Photography')).toBeInTheDocument();
+  });
+
+  it('reports courses that fail to load', async () => {
+    getCourse.mockRejectedValue(new Error('Network error'));
+    renderPage();
+
+    expect(await screen.findByText(/2 saved courses could not be loaded/i)).toBeInTheDocument();
+    expect(screen.queryByTestId('course-card')).not.toBeInTheDocument();
+  });
+});
