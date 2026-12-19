@@ -9,6 +9,16 @@ import { Loader2 } from 'lucide-react';
 import type { VideoQualityLevel, VideoQualities } from '@/types';
 
 // ── Types ──────────────────────────────────────────────────────────
+function safeStorageGet(key: string) {
+  try { return window.localStorage.getItem(key); } catch { return null; }
+}
+function safeStorageSet(key: string, value: string) {
+  try { window.localStorage.setItem(key, value); } catch { /* storage unavailable */ }
+}
+function safeStorageRemove(key: string) {
+  try { window.localStorage.removeItem(key); } catch { /* storage unavailable */ }
+}
+
 interface VideoPlayerProps {
   /** URL of the video to play */
   src: string;
@@ -285,6 +295,13 @@ const VideoPlayerInner = forwardRef<
 
   const pendingPlayRef = useRef(false);
 
+  const resumeKey = `video-resume:${lessonId ?? src}`;
+  const lastSavedRef = useRef(0);
+  const saveResume = useCallback((time: number) => {
+    lastSavedRef.current = time;
+    safeStorageSet(resumeKey, String(Math.floor(time)));
+  }, [resumeKey]);
+
   const handleLoadedMetadata = useCallback(() => {
     const vid = videoRef.current;
     if (!vid) return;
@@ -292,6 +309,12 @@ const VideoPlayerInner = forwardRef<
     if (pendingSeekRef.current != null) {
       vid.currentTime = pendingSeekRef.current;
       pendingSeekRef.current = null;
+    } else {
+      // Resume from last watched position (ignore if near the end)
+      const saved = Number(safeStorageGet(resumeKey));
+      if (saved > 0 && vid.duration > 0 && saved < vid.duration * COMPLETION_THRESHOLD) {
+        vid.currentTime = saved;
+      }
     }
     if (pendingPlayRef.current) {
       pendingPlayRef.current = false;
@@ -304,6 +327,7 @@ const VideoPlayerInner = forwardRef<
     const vid = videoRef.current;
     if (!vid) return;
     setCurrentTime(vid.currentTime);
+    if (Math.abs(vid.currentTime - lastSavedRef.current) >= 5) saveResume(vid.currentTime);
     if (
       !completedRef.current &&
       vid.duration > 0 &&
@@ -312,22 +336,29 @@ const VideoPlayerInner = forwardRef<
       completedRef.current = true;
       onComplete?.();
     }
-  }, [onComplete]);
+  }, [onComplete, saveResume]);
 
   const handleEnded = useCallback(() => {
     setPlaying(false);
+    safeStorageRemove(resumeKey);
     onEnded?.();
-  }, [onEnded]);
+  }, [onEnded, resumeKey]);
 
   const handlePlay = useCallback(() => {
     setPlaying(true);
     resetControlsTimer();
   }, [resetControlsTimer]);
 
+  const handleSeeked = useCallback(() => {
+    const vid = videoRef.current;
+    if (vid) saveResume(vid.currentTime);
+  }, [saveResume]);
+
   const handlePause = useCallback(() => {
     setPlaying(false);
+    if (videoRef.current) saveResume(videoRef.current.currentTime);
     setShowControls(true);
-  }, []);
+  }, [saveResume]);
 
   const handleWaiting = useCallback(() => setBuffering(true), []);
   const handlePlaying = useCallback(() => setBuffering(false), []);
@@ -350,6 +381,7 @@ const VideoPlayerInner = forwardRef<
         onEnded={handleEnded}
         onPlay={handlePlay}
         onPause={handlePause}
+        onSeeked={handleSeeked}
         onWaiting={handleWaiting}
         onPlaying={handlePlaying}
         onClick={togglePlayPause}
