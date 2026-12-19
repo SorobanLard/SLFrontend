@@ -20,12 +20,14 @@ export default function WishlistPage() {
   const courseIds      = useWishlistStore((state) => state.courseIds);
   const removeFromList = useWishlistStore((state) => state.remove);
   const clearWishlist  = useWishlistStore((state) => state.clear);
+  const addToList      = useWishlistStore((state) => state.add);
   const addToCart      = useCartStore((state) => state.addItems);
   const hydrated       = useWishlistHydrated();
   const toast          = useToast();
 
   const [bulkAction, setBulkAction]     = useState<BulkAction | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [pendingRemove, setPendingRemove] = useState<Course | null>(null);
 
   const [courses, setCourses] = useState<Record<string, Course>>({});
   const [loading, setLoading] = useState(true);
@@ -112,6 +114,20 @@ export default function WishlistPage() {
     }
   };
 
+  const handleRemoveCourse = () => {
+    const course = pendingRemove;
+    setPendingRemove(null);
+    if (!course) return;
+    // Optimistic: the card disappears immediately; restore it if the update fails.
+    try {
+      removeFromList(course.id);
+      toast.success({ title: 'Removed from wishlist', description: course.title });
+    } catch {
+      addToList(course.id);
+      toast.error({ title: 'Could not remove course', description: 'Please try again.' });
+    }
+  };
+
   const handleClearWishlist = () => {
     setBulkAction('clear');
     try {
@@ -192,7 +208,18 @@ export default function WishlistPage() {
         <>
           <div className="course-grid">
             {saved.map((course) => (
-              <CourseCard key={course.id} course={course} />
+              <div key={course.id} className="flex flex-col gap-2">
+                <CourseCard course={course} />
+                <Button
+                  variant="tertiary"
+                  onClick={() => setPendingRemove(course)}
+                  disabled={bulkDisabled}
+                  icon={<Trash2 className="w-4 h-4" aria-hidden="true" />}
+                  aria-label={`Remove ${course.title} from wishlist`}
+                >
+                  Remove
+                </Button>
+              </div>
             ))}
           </div>
           {unavailable > 0 && (
@@ -213,6 +240,16 @@ export default function WishlistPage() {
         isLoading={bulkAction === 'clear'}
         onConfirm={handleClearWishlist}
         onCancel={() => setConfirmClear(false)}
+      />
+
+      <ConfirmDialog
+        open={pendingRemove !== null}
+        destructive
+        title="Remove from wishlist?"
+        description={pendingRemove ? `"${pendingRemove.title}" will be removed from your wishlist.` : ''}
+        confirmLabel="Remove"
+        onConfirm={handleRemoveCourse}
+        onCancel={() => setPendingRemove(null)}
       />
     </div>
   );

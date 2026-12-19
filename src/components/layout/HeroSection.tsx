@@ -1,11 +1,16 @@
 "use client";
 
 import Link from "next/link";
+import { CATEGORY_META } from "@/components/category/CategoryHero";
 import { useState } from "react";
 import { Search, Users, BookOpen, Award } from "lucide-react";
 import { AnimatedCounter } from "@/components/ui/AnimatedCounter";
 
-const CATEGORIES = ["Tailoring", "Makeup Artistry", "Baking", "Hairstyling", "Photography", "Nail Technology", "Fashion Design", "Eyelash Extension"];
+// Derived from the shared category config so pills stay in sync; entries
+// without a usable slug or label are skipped.
+const CATEGORIES = Object.entries(CATEGORY_META)
+  .filter(([slug, meta]) => slug.trim() && meta?.name?.trim())
+  .map(([slug, meta]) => ({ slug, label: meta.name }));
 
 const TRUST_STATS = [
   { icon: <Users size={13} aria-hidden />, value: 10000, suffix: "+", label: "students" },
@@ -287,7 +292,7 @@ export function HeroSection() {
           <div className="pointer-events-none absolute left-0 top-0 h-full w-20 z-10" style={{ background: "linear-gradient(to right, #2D2870, transparent)" }} />
           <div className="pointer-events-none absolute right-0 top-0 h-full w-20 z-10" style={{ background: "linear-gradient(to left, #372F7E, transparent)" }} />
           <div className="marquee-track flex gap-3 w-max">
-            {[...CATEGORIES, ...CATEGORIES].map((cat, i) => (
+            {[...CATEGORIES, ...CATEGORIES].map(({ slug: cat, label }, i) => (
               <button
                 key={`${cat}-${i}`}
                 type="button"
@@ -301,7 +306,7 @@ export function HeroSection() {
                   border: "1px solid rgba(238,237,254,0.2)",
                 }}
               >
-                {cat}
+                {label}
               </button>
             ))}
           </div>
