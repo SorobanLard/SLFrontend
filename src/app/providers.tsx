@@ -5,6 +5,9 @@ import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 import { CookieConsentBanner } from '@/components/ui/CookieConsentBanner';
 import { ToastProvider } from '@/components/ui/ToastProvider';
 import { NetworkStatusBanner } from '@/components/ui/NetworkStatusBanner';
+import { ApiUnavailableBanner } from '@/components/ui/ApiUnavailableBanner';
+import { WalletNetworkBanner } from '@/components/ui/WalletNetworkBanner';
+import { WalletSessionWatcher } from '@/components/ui/WalletSessionWatcher';
 import { useAuthStore } from '@/lib/hooks/use-auth-store';
 import { createQueryClient } from '@/lib/query-client';
 
@@ -20,6 +23,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
         <NetworkStatusBanner />
+        <ApiUnavailableBanner />
+        <WalletNetworkBanner />
+        <WalletSessionWatcher />
         {children}
         <CookieConsentBanner />
       </ToastProvider>
