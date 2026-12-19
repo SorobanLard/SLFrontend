@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Bell, CheckCheck, Loader2, AlertCircle } from 'lucide-react';
+import { Bell, Check, CheckCheck, Loader2, AlertCircle } from 'lucide-react';
 import { cn, timeAgo } from '@/lib/utils';
 import type { Notification } from '@/types';
 import { isToday } from 'date-fns';
@@ -61,6 +61,43 @@ const TYPE_AVATAR_BG: Record<string, string> = {
   NEW_ENROLLMENT: 'bg-saffron-500',
 };
 
+/** Notification category used by the type filter. */
+type NotificationCategory = 'success' | 'warning' | 'info';
+type NotificationFilter = 'all' | NotificationCategory;
+
+const FILTERS: { value: NotificationFilter; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'success', label: 'Success' },
+  { value: 'warning', label: 'Warning' },
+  { value: 'info', label: 'Info' },
+];
+
+/** Map notification type → filter category. */
+function notificationCategory(type: string): NotificationCategory {
+  switch (type) {
+    case 'COURSE_APPROVED':
+    case 'COURSE_COMPLETED':
+    case 'CERTIFICATE_ISSUED':
+    case 'ASSIGNMENT_APPROVED':
+    case 'PAYMENT_RECEIVED':
+    case 'ENROLLMENT_CONFIRMED':
+      return 'success';
+    case 'COURSE_REJECTED':
+    case 'ASSIGNMENT_REJECTED':
+      return 'warning';
+    default:
+      return 'info';
+  }
+}
+
+/** Locale-aware absolute date for the timestamp tooltip. */
+function formatAbsolute(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime())
+    ? iso
+    : date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
 // ─── Sub-component: single notification row ───────────────────────────────────
 
 interface NotificationRowProps {
@@ -79,6 +116,7 @@ function NotificationRow({ notification: n, onRead }: NotificationRowProps) {
   }
 
   return (
+    <div className="relative">
     <button
       type="button"
       onClick={handleClick}
@@ -115,7 +153,13 @@ function NotificationRow({ notification: n, onRead }: NotificationRowProps) {
         <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-white/50">
           {n.message}
         </p>
-        <p className="mt-1 text-[10px] text-white/40">{timeAgo(n.createdAt)}</p>
+        <time
+          dateTime={n.createdAt}
+          title={formatAbsolute(n.createdAt)}
+          className="mt-1 block text-[10px] text-white/40"
+        >
+          {timeAgo(n.createdAt)}
+        </time>
       </div>
 
       {/* Unread dot */}
@@ -126,6 +170,17 @@ function NotificationRow({ notification: n, onRead }: NotificationRowProps) {
         />
       )}
     </button>
+    {!n.read && (
+      <button
+        type="button"
+        onClick={() => onRead(n.id)}
+        className="absolute bottom-2 right-3 rounded p-1 text-white/50 transition-colors hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-sorobanlard-primary"
+        aria-label={`Mark "${n.title}" as read`}
+      >
+        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+      </button>
+    )}
+    </div>
   );
 }
 
@@ -133,6 +188,9 @@ function NotificationRow({ notification: n, onRead }: NotificationRowProps) {
 
 export function NotificationDropdown() {
   const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState<NotificationFilter>('all');
+  // Re-render periodically so relative timestamps don't go stale.
+  const [, setTick] = useState(0);
 
   const { notifications, loading, fetched, error, fetchNotifications, markRead, markAllRead } =
     useNotificationStore();
@@ -150,6 +208,13 @@ export function NotificationDropdown() {
       fetchNotifications();
     }
   }, [open, fetched, fetchNotifications]);
+
+  // ── Refresh relative timestamps while open; cleared on close/unmount ─────
+  useEffect(() => {
+    if (!open) return;
+    const id = window.setInterval(() => setTick((t) => t + 1), 60_000);
+    return () => window.clearInterval(id);
+  }, [open]);
 
   // ── Outside click ──────────────────────────────────────────────────────────
   useEffect(() => {
@@ -177,8 +242,12 @@ export function NotificationDropdown() {
   }, [open]);
 
   // ── Group by date ──────────────────────────────────────────────────────────
-  const todayItems = notifications.filter((n) => isToday(new Date(n.createdAt)));
-  const earlierItems = notifications.filter((n) => !isToday(new Date(n.createdAt)));
+  const visible =
+    filter === 'all'
+      ? notifications
+      : notifications.filter((n) => notificationCategory(n.type) === filter);
+  const todayItems = visible.filter((n) => isToday(new Date(n.createdAt)));
+  const earlierItems = visible.filter((n) => !isToday(new Date(n.createdAt)));
 
   // ─── Render ────────────────────────────────────────────────────────────────
   return (
@@ -236,6 +305,28 @@ export function NotificationDropdown() {
             )}
           </div>
 
+          {/* Type filters */}
+          <div
+            role="group"
+            aria-label="Filter notifications by type"
+            className="flex gap-1 border-b border-white/10 px-4 py-2"
+          >
+            {FILTERS.map((f) => (
+              <button
+                key={f.value}
+                type="button"
+                onClick={() => setFilter(f.value)}
+                aria-pressed={filter === f.value}
+                className={cn(
+                  'rounded-md px-2 py-1 text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-sorobanlard-primary',
+                  filter === f.value ? 'bg-white/15 text-white' : 'text-white/60 hover:bg-white/10',
+                )}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
           {/* Body */}
           <div className="max-h-[420px] overflow-y-auto">
             {/* Not yet fetched counts as loading, so the first open never flashes the empty state */}
@@ -268,6 +359,14 @@ export function NotificationDropdown() {
                 <Bell className="h-8 w-8 text-white/20" />
                 <p className="text-sm text-white/50">You're all caught up!</p>
                 <p className="text-xs text-white/30">No notifications yet.</p>
+              </div>
+            ) : visible.length === 0 ? (
+              /* Empty state for the active filter */
+              <div className="flex flex-col items-center gap-3 px-4 py-10 text-center">
+                <Bell className="h-8 w-8 text-white/20" />
+                <p className="text-sm text-white/50">
+                  No {FILTERS.find((f) => f.value === filter)?.label.toLowerCase()} notifications.
+                </p>
               </div>
             ) : (
               <>

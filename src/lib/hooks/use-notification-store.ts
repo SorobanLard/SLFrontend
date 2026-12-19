@@ -94,18 +94,35 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
   },
 
   markRead: (id) => {
-    notificationsApi.markRead(id).catch(() => null);
+    const previous = get().notifications.find((n) => n.id === id)?.read;
     set((s) => ({
       notifications: s.notifications.map((n) =>
         n.id === id ? { ...n, read: true } : n,
       ),
     }));
+    notificationsApi.markRead(id).catch(() => {
+      // Roll back the optimistic update on failure.
+      set((s) => ({
+        notifications: s.notifications.map((n) =>
+          n.id === id ? { ...n, read: previous ?? n.read } : n,
+        ),
+      }));
+    });
   },
 
   markAllRead: () => {
-    notificationsApi.markAllRead().catch(() => null);
+    const previous = new Map(get().notifications.map((n) => [n.id, n.read]));
     set((s) => ({
       notifications: s.notifications.map((n) => ({ ...n, read: true })),
     }));
+    notificationsApi.markAllRead().catch(() => {
+      // Roll back the optimistic update on failure.
+      set((s) => ({
+        notifications: s.notifications.map((n) => ({
+          ...n,
+          read: previous.get(n.id) ?? n.read,
+        })),
+      }));
+    });
   },
 }));
