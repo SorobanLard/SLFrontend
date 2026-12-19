@@ -25,7 +25,7 @@ import { courseStatusBadge, formatUsdc } from '@/lib/utils';
 import type { Course } from '@/types';
 import type { RevenueDateRange } from '@/components/instructor/RevenueDateRangePicker';
 // Plain utility functions don't need dynamic import — only the React component does
-import { formatRangeLabel, rangeForPreset } from '@/components/instructor/RevenueDateRangePicker';
+import { formatRangeLabel, previousRange, rangeForPreset } from '@/components/instructor/RevenueDateRangePicker';
 
 // Code-split the heavy chart and date-picker out of the student bundle.
 // These components pull in recharts + date-fns which are instructor-only concerns.
@@ -63,6 +63,7 @@ export default function InstructorDashboardPage() {
   const [dateRange, setDateRange] = useState<RevenueDateRange>(() => rangeForPreset('12m'));
   const [thisMonthRevenue, setThisMonthRevenue] = useState(0);
   const [pendingPayout, setPendingPayout] = useState(0);
+  const [previousTotal, setPreviousTotal] = useState(0);
 
   useEffect(() => {
     Promise.all([usersApi.getInstructorStats()])
@@ -79,6 +80,10 @@ export default function InstructorDashboardPage() {
     const timer = setTimeout(() => {
       const data = generateRevenueData(dateRange.from, dateRange.to);
       setRevenueData(data);
+      const prev = previousRange(dateRange);
+      setPreviousTotal(
+        generateRevenueData(prev.from, prev.to).reduce((sum, d) => sum + d.revenue, 0),
+      );
 
       // Calculate this month's revenue
       const today = new Date();
@@ -193,6 +198,8 @@ export default function InstructorDashboardPage() {
             height={350}
             rangeLabel={formatRangeLabel(dateRange)}
             exportFilename={`revenue-${dateRange.from}-to-${dateRange.to}`}
+            previousTotal={previousTotal}
+            comparisonLabel={`previous period (${formatRangeLabel(previousRange(dateRange))})`}
           />
         </div>
       </div>
@@ -232,9 +239,36 @@ export default function InstructorDashboardPage() {
                 course={course}
                 href={`/dashboard/courses/${course.id}`}
               />
+              <ReviewStatus course={course} />
             </div>
           ))}
         </div>
+      )}
+    </div>
+  );
+}
+
+/** Admin review state for an instructor course: pending, approved or rejected. */
+function ReviewStatus({ course }: { course: Course }) {
+  const rejected = !!course.rejectionReason;
+  const review = rejected
+    ? { label: 'Rejected', cls: 'text-red-600' }
+    : course.status === 'PENDING'
+      ? { label: 'Pending review', cls: 'text-amber-600' }
+      : course.approvedAt || course.status === 'ACTIVE'
+        ? { label: 'Approved', cls: 'text-leaf-700' }
+        : null;
+  if (!review) return null;
+  return (
+    <div className="mt-2 text-xs" role="status">
+      <p className={`font-medium ${review.cls}`}>Review status: {review.label}</p>
+      {rejected && (
+        <>
+          <p className="mt-1 text-ink-500">Reason: {course.rejectionReason}</p>
+          <Link href={`/dashboard/courses/${course.id}`} className="btn-secondary mt-2 inline-flex">
+            Edit and resubmit
+          </Link>
+        </>
       )}
     </div>
   );
