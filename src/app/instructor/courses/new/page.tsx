@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -55,6 +55,7 @@ interface CourseFormData {
   // Step 3 — Media
   thumbnailUrl: string;
   thumbnailFile: File | null;
+  thumbnailError: string;
   promoVideoUrl: string;
   promoVideoFile: File | null;
   // Step 4 — Pricing
@@ -554,6 +555,28 @@ function UploadDropzone({
   );
 }
 
+const THUMB_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+const THUMB_MAX_BYTES = 5 * 1024 * 1024;
+const THUMB_MIN_W = 640;
+const THUMB_MIN_H = 360;
+
+async function validateThumbnail(file: File): Promise<string | null> {
+  if (!THUMB_TYPES.includes(file.type)) return 'Thumbnail must be a PNG, JPG or WebP image.';
+  if (file.size > THUMB_MAX_BYTES) return 'Thumbnail must be 5 MB or smaller.';
+  const dims = await new Promise<{ w: number; h: number } | null>((resolve) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload  = () => { resolve({ w: img.naturalWidth, h: img.naturalHeight }); URL.revokeObjectURL(url); };
+    img.onerror = () => { resolve(null); URL.revokeObjectURL(url); };
+    img.src = url;
+  });
+  if (!dims) return 'Thumbnail could not be read. Please choose another image.';
+  if (dims.w < THUMB_MIN_W || dims.h < THUMB_MIN_H) {
+    return `Thumbnail must be at least ${THUMB_MIN_W}×${THUMB_MIN_H}px.`;
+  }
+  return null;
+}
+
 function Step3({
   data, onChange,
 }: {
@@ -565,11 +588,16 @@ function Step3({
 
   const handleThumbnail = async (file: File) => {
     onChange('thumbnailFile', file);
+    const validationError = await validateThumbnail(file);
+    onChange('thumbnailError', validationError ?? '');
+    if (validationError) { onChange('thumbnailUrl', ''); return; }
     setUploadingThumb(true);
     try {
       const { url } = await uploadsApi.upload(file, 'thumbnail');
       onChange('thumbnailUrl', url);
-    } catch (e) { console.error(e); }
+    } catch {
+      onChange('thumbnailError', 'Thumbnail upload failed. Please try again.');
+    }
     finally { setUploadingThumb(false); }
   };
 
@@ -588,12 +616,17 @@ function Step3({
       <UploadDropzone
         id="thumbnail-upload"
         label="Course thumbnail"
-        hint="PNG or JPG, 1280×720 recommended, up to 5 MB"
+        hint="PNG, JPG or WebP, at least 640×360 (1280×720 recommended), up to 5 MB"
         accept="image/*"
         previewUrl={data.thumbnailUrl}
         uploading={uploadingThumb}
         onFile={handleThumbnail}
       />
+      {data.thumbnailError && (
+        <p id="thumbnail-error" role="alert" className="-mt-4 text-xs text-red-600 flex items-center gap-1">
+          <AlertCircle className="w-3.5 h-3.5" /> {data.thumbnailError}
+        </p>
+      )}
       <UploadDropzone
         id="promo-video-upload"
         label="Promo video"
@@ -796,7 +829,7 @@ function Step5({
 const INITIAL_DATA: CourseFormData = {
   title: '', subtitle: '', category: '', language: 'English', level: 'Beginner',
   sections: [emptySection()],
-  thumbnailUrl: '', thumbnailFile: null,
+  thumbnailUrl: '', thumbnailFile: null, thumbnailError: '',
   promoVideoUrl: '', promoVideoFile: null,
   pricingType: 'paid', price: '', discountedPrice: '',
 };
@@ -809,10 +842,31 @@ function validateStep(step: number, data: CourseFormData): ValidationErrors {
     if (!data.title.trim()) errors.title = 'Course title is required.';
     if (!data.category)     errors.category = 'Please select a category.';
   }
+  if (step === 3 && data.thumbnailError) {
+    errors.thumbnail = data.thumbnailError;
+  }
   if (step === 4 && data.pricingType === 'paid') {
     if (!data.price || parseFloat(data.price) <= 0) errors.price = 'Enter a valid price.';
   }
   return errors;
+}
+
+const DRAFT_KEY = 'sorobanlard_course_draft';
+
+type TxStatus = 'idle' | 'pending' | 'signed' | 'submitted' | 'success' | 'failure';
+const TX_STAGES = ['pending', 'signed', 'submitted', 'success'] as const;
+
+// #648 — regenerate the ID until no existing course claims it.
+async function resolveUniqueCourseId(category: string, attempts = 5): Promise<string> {
+  for (let i = 0; i < attempts; i++) {
+    const id = generateCourseId(category);
+    try {
+      await coursesApi.get(id);
+    } catch {
+      return id; // not found → free to use
+    }
+  }
+  throw new Error('Could not reserve a unique course ID. Please try again.');
 }
 
 export default function NewCoursePage() {
@@ -833,7 +887,27 @@ export default function NewCoursePage() {
   const [error,   setError]   = useState<string | null>(null);
   const [draftSaving, setDraftSaving] = useState(false);
 
-  const courseId = generateCourseId(data.category || 'COURSE');
+  const submittingRef = useRef(false);
+  const [txStatus, setTxStatus] = useState<TxStatus>('idle');
+  const [txHash,   setTxHash]   = useState<string | null>(null);
+
+  // #646 — offer to restore a saved draft on mount.
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(DRAFT_KEY);
+      if (!raw) return;
+      const draft = JSON.parse(raw) as { step?: number; data?: Partial<CourseFormData> };
+      if (!draft?.data) return;
+      if (window.confirm('You have an unsaved course draft. Restore it?')) {
+        setData({ ...INITIAL_DATA, ...draft.data, thumbnailFile: null, promoVideoFile: null });
+        setStep(Math.min(Math.max(draft.step ?? 1, 1), 5));
+      } else {
+        localStorage.removeItem(DRAFT_KEY);
+      }
+    } catch {
+      localStorage.removeItem(DRAFT_KEY);
+    }
+  }, []);
 
   const handleChange = useCallback((k: keyof CourseFormData, v: any) => {
     setData((prev) => ({ ...prev, [k]: v }));
@@ -844,7 +918,7 @@ export default function NewCoursePage() {
     setDraftSaving(true);
     try {
       // Persist to localStorage as draft (real save would hit API)
-      localStorage.setItem('sorobanlard_course_draft', JSON.stringify({ step, data }));
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({ step, data }));
       setSaved(step);
     } finally {
       setDraftSaving(false);
@@ -875,12 +949,17 @@ export default function NewCoursePage() {
 
   // ── Submit / Publish ──────────────────────────────────────────
   const handlePublish = async () => {
-    if (!address) return;
+    if (!address || submittingRef.current) return;
+    submittingRef.current = true;
     setError(null);
     setChainError(null);
+    setTxHash(null);
+    setTxStatus('pending');
     setLoading(true);
 
     try {
+      setTxStep('Checking course ID…');
+      const courseId = await resolveUniqueCourseId(data.category || 'COURSE');
       setTxStep('Creating course record…');
       const finalPrice = data.pricingType === 'free' ? 0 : parseFloat(data.price || '0');
       const course = await coursesApi.create({
@@ -913,21 +992,27 @@ export default function NewCoursePage() {
       }
 
       // Submit for review (on-chain step can be done later)
+      setTxStatus('signed');
       setTxStep('Submitting for review…');
-      await coursesApi.submitForReview(courseId);
+      setTxStatus('submitted');
+      const submitted = await coursesApi.submitForReview(courseId) as { txHash?: string } | undefined;
+      if (submitted?.txHash) setTxHash(submitted.txHash);
+      setTxStatus('success');
 
-      localStorage.removeItem('sorobanlard_course_draft');
+      localStorage.removeItem(DRAFT_KEY);
       router.push('/dashboard/instructor');
     } catch (err: any) {
       // When the Stellar registration step is wired in, its failures reach
       // this catch with messages the Freighter classifier recognises; split
       // them off into the structured `chainError` banner so each failure
       // mode gets its own actionable prompt (#208).
+      setTxStatus('failure');
+      submittingRef.current = false;
       const classified = classifyFreighterError(err);
       if (classified.kind !== 'unknown') {
         setChainError(classified);
       } else {
-        setError(err?.message ?? 'Something went wrong. Please try again.');
+        setError('Something went wrong while creating your course. Please try again.');
       }
     } finally {
       setLoading(false);
@@ -990,6 +1075,33 @@ export default function NewCoursePage() {
         </div>
       )}
 
+      {/* #649 — transaction status feedback */}
+      {txStatus !== 'idle' && (
+        <div role="status" aria-live="polite" data-testid="tx-status" className="mb-5 p-4 rounded-xl bg-ink-50 border border-ink-100">
+          <ol className="flex flex-wrap gap-3 text-xs">
+            {TX_STAGES.map((s) => {
+              const idx = TX_STAGES.indexOf(s);
+              const cur = TX_STAGES.indexOf(txStatus as typeof s);
+              const done = txStatus === 'success' || (cur >= 0 && idx < cur);
+              return (
+                <li key={s} className={cn('flex items-center gap-1 capitalize',
+                  done ? 'text-leaf-600' : s === txStatus ? 'text-saffron-600 font-semibold' : 'text-ink-400')}>
+                  {done ? <Check className="w-3.5 h-3.5" /> : s === txStatus ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                  {s}
+                </li>
+              );
+            })}
+            {txStatus === 'failure' && <li className="text-red-600 font-semibold">Failed</li>}
+          </ol>
+          {txHash && (
+            <a href={`https://stellar.expert/explorer/${process.env.NEXT_PUBLIC_STELLAR_NETWORK === 'mainnet' ? 'public' : 'testnet'}/tx/${txHash}`}
+              target="_blank" rel="noopener noreferrer" className="mt-2 inline-block text-xs text-saffron-700 underline">
+              View transaction
+            </a>
+          )}
+        </div>
+      )}
+
       {/* Step content */}
       <div className="card p-6 mb-5">
         <h2 className="text-base font-semibold text-ink-900 mb-5 flex items-center gap-2">
@@ -1034,7 +1146,8 @@ export default function NewCoursePage() {
           <button
             type="button"
             onClick={handlePublish}
-            disabled={loading}
+            disabled={loading || !!data.thumbnailError}
+            aria-busy={loading}
             className="btn-primary"
           >
             {loading
