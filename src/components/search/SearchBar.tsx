@@ -131,6 +131,12 @@ export function SearchBar({
     return [...categorySuggestions, ...instructorSuggestions, ...courseSuggestions];
   }, [localQuery, showSuggestions, courses]);
 
+  // Keep the active option in range whenever the suggestion list changes
+  // (new query, courses prop update, etc.) so focus stays synchronized.
+  useEffect(() => {
+    setSelectedIndex((prev) => (prev >= suggestions.length ? -1 : prev));
+  }, [suggestions]);
+
   // Trending categories shown when the input is empty but focused.
   const showTrending = isOpen && !localQuery.trim() && showSuggestions;
   const hasQuery = Boolean(localQuery.trim());
@@ -282,6 +288,11 @@ export function SearchBar({
             aria-expanded={isOpen}
             role="combobox"
             aria-controls="search-suggestions"
+            aria-activedescendant={
+              showResultsDropdown && selectedIndex >= 0
+                ? `search-suggestion-${selectedIndex}`
+                : undefined
+            }
           />
 
           {isLoading && (
@@ -303,7 +314,7 @@ export function SearchBar({
         {/* Empty state — recent searches, saved searches, trending categories */}
         {showTrending && (
           <div
-            id="search-suggestions"
+            id="search-suggestions-trending"
             className="absolute z-50 mt-2 w-full overflow-hidden rounded-lg border border-ink-200 bg-white shadow-lg"
           >
             {recentSearches.length > 0 && (
@@ -391,14 +402,34 @@ export function SearchBar({
             id="search-suggestions"
             className="absolute z-50 mt-2 w-full overflow-hidden rounded-lg border border-ink-200 bg-white shadow-lg"
           >
-            {suggestions.length > 0 ? (
-              <ul role="listbox" className="max-h-80 overflow-y-auto py-1">
+            {isLoading ? (
+              <div
+                className="flex items-center gap-2 px-3 py-4 text-sm text-ink-400"
+                role="status"
+                aria-live="polite"
+              >
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                Searching…
+              </div>
+            ) : suggestions.length > 0 ? (
+              <ul
+                id="search-suggestions"
+                role="listbox"
+                aria-label="Search results"
+                className="max-h-80 overflow-y-auto py-1"
+              >
                 {suggestions.map((suggestion, index) => {
                   const meta = TYPE_META[suggestion.type];
                   return (
-                    <li key={suggestion.id} role="option" aria-selected={index === selectedIndex}>
+                    <li
+                      key={suggestion.id}
+                      id={`search-suggestion-${index}`}
+                      role="option"
+                      aria-selected={index === selectedIndex}
+                    >
                       <button
                         type="button"
+                        tabIndex={-1}
                         onClick={() => handleSuggestionSelect(suggestion)}
                         onMouseEnter={() => setSelectedIndex(index)}
                         className={cn(
@@ -426,7 +457,7 @@ export function SearchBar({
                 })}
               </ul>
             ) : (
-              <div className="px-3 py-4 text-center text-sm text-ink-400">
+              <div className="px-3 py-4 text-center text-sm text-ink-400" role="status">
                 No results for “{localQuery}”
               </div>
             )}
