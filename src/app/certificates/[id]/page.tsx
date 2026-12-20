@@ -5,8 +5,8 @@ import { absoluteUrl, siteConfig } from '@/lib/seo';
 import { Award, CheckCircle2, XCircle, ExternalLink } from 'lucide-react';
 import Link from 'next/link';
 import { SocialShare } from '@/components/ui/SocialShare';
-
-const DEFAULT_OG_IMAGE = '/sorobanlard-og.svg';
+import { Suspense } from 'react';
+import CertificateVerifyLoading from './loading';
 
 interface Props { params: { id: string } }
 
@@ -75,7 +75,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   }
 }
 
-export default async function CertificateVerifyPage({ params }: Props) {
+export default function CertificateVerifyPage({ params }: Props) {
+  return (
+    <Suspense fallback={<CertificateVerifyLoading />}>
+      <CertificateVerifyContent params={params} />
+    </Suspense>
+  );
+}
+
+async function CertificateVerifyContent({ params }: Props) {
   let result: any = null;
   let error = false;
 
