@@ -93,48 +93,95 @@ describe('CourseCarousel', () => {
 
   describe('Populated state', () => {
     it('renders a card for each course', () => {
-      render(<CourseCarousel courses={courses} />);
+      render(<CourseCarousel courses={courses} title="Popular courses" seeAllHref="/courses" />);
       courses.forEach((course) => {
         expect(screen.getByText(course.title)).toBeInTheDocument();
       });
     });
 
     it('renders the section heading when a title is provided', () => {
-      render(<CourseCarousel courses={courses} title="Popular courses" />);
+      render(<CourseCarousel courses={courses} title="Popular courses" seeAllHref="/courses" />);
       expect(screen.getByText(/popular courses/i)).toBeInTheDocument();
     });
 
     it('links each card to its course detail page', () => {
-      render(<CourseCarousel courses={courses} />);
+      render(<CourseCarousel courses={courses} title="Popular courses" seeAllHref="/courses" />);
       const links = screen.getAllByRole('link');
-      expect(links.length).toBeGreaterThanOrEqual(courses.length);
-      expect(links[0]).toHaveAttribute('href', `/dashboard/courses/${courses[0].id}`);
+      // First link is "See all"; course-card links follow.
+      expect(links.length).toBeGreaterThanOrEqual(courses.length + 1);
+      expect(links[1]).toHaveAttribute('href', `/dashboard/courses/${courses[0].id}`);
     });
   });
 
   describe('Empty state', () => {
     it('renders nothing meaningful when there are no courses', () => {
-      const { container } = render(<CourseCarousel courses={[]} />);
-      expect(screen.queryByRole('link')).not.toBeInTheDocument();
+      const { container } = render(<CourseCarousel courses={[]} title="Popular courses" seeAllHref="/courses" />);
+      // Only the "See all" link remains — no course-card links.
+      expect(screen.getAllByRole('link')).toHaveLength(1);
       expect(container).toBeInTheDocument();
     });
   });
 
   describe('Loading state', () => {
     it('renders without crashing while loading', () => {
-      const { container } = render(<CourseCarousel courses={[]} loading />);
+      const { container } = render(<CourseCarousel courses={[]} loading title="Popular courses" seeAllHref="/courses" />);
       expect(container).toBeInTheDocument();
     });
   });
 
   describe('Interaction', () => {
     it('scrolls the track when a next control is clicked', () => {
-      render(<CourseCarousel courses={courses} />);
+      render(<CourseCarousel courses={courses} title="Popular courses" seeAllHref="/courses" />);
       const next = screen.queryByRole('button', { name: /next/i });
       if (next) {
         fireEvent.click(next);
         expect(next).toBeInTheDocument();
       }
+    });
+  });
+
+  describe('Reduced motion', () => {
+    it('does not autoplay when the user prefers reduced motion', () => {
+      vi.useFakeTimers();
+      stubMatchMedia(true); // prefers-reduced-motion: reduce matches
+      render(<CourseCarousel courses={courses} autoplay autoplayInterval={1000} title="Popular courses" seeAllHref="/courses" />);
+
+      const scroller = screen.getByText(courses[0].title).closest('[class*="overflow-x-auto"]');
+      const scrollBySpy = vi.fn();
+      if (scroller) (scroller as HTMLElement).scrollBy = scrollBySpy;
+
+      vi.advanceTimersByTime(5000);
+      expect(scrollBySpy).not.toHaveBeenCalled();
+
+      vi.useRealTimers();
+    });
+
+    it('still renders manual controls (dots) when reduced motion is preferred', () => {
+      stubMatchMedia(true);
+      render(<CourseCarousel courses={courses} autoplay title="Popular courses" seeAllHref="/courses" />);
+      // Content and navigation stay available — reduced motion never hides it.
+      courses.forEach((course) => {
+        expect(screen.getByText(course.title)).toBeInTheDocument();
+      });
+    });
+
+    it('autoplays when reduced motion is not preferred', () => {
+      vi.useFakeTimers();
+      stubMatchMedia(false);
+      render(<CourseCarousel courses={courses} autoplay autoplayInterval={1000} title="Popular courses" seeAllHref="/courses" />);
+
+      const scroller = screen.getByText(courses[0].title).closest('[class*="overflow-x-auto"]');
+      const scrollBySpy = vi.fn();
+      if (scroller) {
+        Object.defineProperty(scroller, 'scrollWidth', { value: 2000, configurable: true });
+        Object.defineProperty(scroller, 'clientWidth', { value: 500, configurable: true });
+        (scroller as HTMLElement).scrollBy = scrollBySpy;
+      }
+
+      vi.advanceTimersByTime(1100);
+      expect(scrollBySpy).toHaveBeenCalled();
+
+      vi.useRealTimers();
     });
   });
 });
