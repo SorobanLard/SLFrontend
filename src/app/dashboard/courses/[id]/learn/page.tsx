@@ -138,7 +138,7 @@ export default function LearnPage() {
       previousCompletedCountRef.current === null ||
       previousCompletedCountRef.current < totalLessons;
     const newlyCompleted =
-      hasInitializedCompletionStateRef.current && previouslyIncomplete && isComplete;
+      hasInitializedCompletionState.current && previouslyIncomplete && isComplete;
 
     previousCompletedCountRef.current = completedCount;
     hasInitializedCompletionState.current = true;
