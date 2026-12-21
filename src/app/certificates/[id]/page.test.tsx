@@ -105,6 +105,32 @@ describe('CertificateVerifyPage', () => {
       expect(metadata.description).toContain('Jane Doe');
     });
 
+    it('includes course, student and issuer context without private data', async () => {
+      mockVerify.mockResolvedValue({
+        valid: true,
+        certificate: {
+          ...verifiedCertificate.certificate,
+          student: {
+            name: 'Jane Doe',
+            stellarAddress: '0x1234567890abcdef1234567890abcdef12345678',
+          },
+          course: { title: 'Advanced Solidity', instructor: { name: 'Ada Lovelace' } },
+        },
+      });
+
+      const metadata = await generateMetadata({ params: { id: 'cert-123' } });
+      const serialized = JSON.stringify(metadata);
+
+      expect(metadata.title).toContain('Jane Doe');
+      expect(metadata.title).toContain('Advanced Solidity');
+      expect(metadata.description).toContain('Ada Lovelace');
+      expect(serialized).not.toContain('0x1234567890abcdef1234567890abcdef12345678');
+      expect(metadata.openGraph?.url).toBe('https://sorobanlard.com/certificates/cert-123');
+      expect(metadata.alternates?.canonical).toBe(
+        'https://sorobanlard.com/certificates/cert-123'
+      );
+    });
+
     it('returns fallback metadata on error', async () => {
       mockVerify.mockRejectedValue(new Error('Network error'));
 

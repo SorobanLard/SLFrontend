@@ -1,45 +1,52 @@
 import type { Metadata } from 'next';
 import { certificatesApi } from '@/lib/api/services';
 import { formatDate, shortAddress } from '@/lib/utils';
+import { absoluteUrl, siteConfig } from '@/lib/seo';
 import { Award, CheckCircle2, XCircle, ExternalLink } from 'lucide-react';
 import Link from 'next/link';
 import { SocialShare } from '@/components/ui/SocialShare';
-
-const DEFAULT_OG_IMAGE = '/sorobanlard-og.svg';
-
-const DEFAULT_OG_IMAGE = '/sorobanlard-og.svg';
+import { Suspense } from 'react';
+import CertificateVerifyLoading from './loading';
 
 interface Props { params: { id: string } }
 
+/**
+ * Public sharing metadata for a certificate. Only the display name, the course
+ * title and the instructor's display name are surfaced — never the learner's
+ * wallet address, email or any other private record. The canonical/OG URL is
+ * derived from the configured site origin so previews stay stable per deploy.
+ */
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const defaultTitle = 'SorobanLard Certificate';
   const defaultDescription =
     'Verify SorobanLard certificate ownership and completion details for students and courses.';
+  const url = absoluteUrl(`/certificates/${params.id}`);
 
   try {
     const result = await certificatesApi.verify(params.id);
     const cert = result?.certificate;
-    const studentName =
-      cert?.student?.name ||
-      (cert?.student?.stellarAddress ? shortAddress(cert.student.stellarAddress, 6) : 'Learner');
-    const courseTitle = cert?.courseTitle ?? cert?.course?.title ?? 'SorobanLard course';
-    const title = `${studentName} • ${courseTitle} | SorobanLard Certificate`;
-    const description = `${studentName} completed ${courseTitle} on SorobanLard. Verify certificate ${params.id}.`;
+    const studentName = cert?.student?.name?.trim() || 'A SorobanLard learner';
+    const courseTitle = cert?.courseTitle ?? cert?.course?.title ?? 'a SorobanLard course';
+    const issuerName = cert?.course?.instructor?.name?.trim() || 'a SorobanLard instructor';
+    const title = `${studentName} completed ${courseTitle}`;
+    const description = `${studentName} completed ${courseTitle}, taught by ${issuerName}, on SorobanLard. Verify certificate ${params.id}.`;
 
     return {
       title,
       description,
+      alternates: { canonical: url },
       openGraph: {
-        title,
+        title: `${title} | ${siteConfig.name}`,
         description,
-        url: `https://sorobanlard.app/certificates/${params.id}`,
-        siteName: 'SorobanLard',
+        url,
+        siteName: siteConfig.name,
+        locale: 'en_US',
         type: 'article',
-        images: [{ url: DEFAULT_OG_IMAGE, alt: title }],
+        images: [{ url: DEFAULT_OG_IMAGE, alt: `${title} — SorobanLard certificate` }],
       },
       twitter: {
         card: 'summary_large_image',
-        title,
+        title: `${title} | ${siteConfig.name}`,
         description,
         images: [DEFAULT_OG_IMAGE],
       },
@@ -48,17 +55,19 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     return {
       title: defaultTitle,
       description: defaultDescription,
+      alternates: { canonical: url },
       openGraph: {
-        title: defaultTitle,
+        title: `${defaultTitle} | ${siteConfig.name}`,
         description: defaultDescription,
-        url: `https://sorobanlard.app/certificates/${params.id}`,
-        siteName: 'SorobanLard',
+        url,
+        siteName: siteConfig.name,
+        locale: 'en_US',
         type: 'article',
         images: [{ url: DEFAULT_OG_IMAGE, alt: 'SorobanLard Certificate' }],
       },
       twitter: {
         card: 'summary_large_image',
-        title: defaultTitle,
+        title: `${defaultTitle} | ${siteConfig.name}`,
         description: defaultDescription,
         images: [DEFAULT_OG_IMAGE],
       },
@@ -66,7 +75,15 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   }
 }
 
-export default async function CertificateVerifyPage({ params }: Props) {
+export default function CertificateVerifyPage({ params }: Props) {
+  return (
+    <Suspense fallback={<CertificateVerifyLoading />}>
+      <CertificateVerifyContent params={params} />
+    </Suspense>
+  );
+}
+
+async function CertificateVerifyContent({ params }: Props) {
   let result: any = null;
   let error = false;
 
