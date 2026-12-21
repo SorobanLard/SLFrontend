@@ -9,7 +9,17 @@ import { useAuthStore } from '@/lib/hooks/use-auth-store';
 import { useToast } from '@/lib/hooks/use-toast';
 import type { Gift as GiftType } from '@/types';
 
-type PageState = 'loading' | 'ready' | 'claiming' | 'claimed' | 'error';
+type PageState = 'loading' | 'ready' | 'claiming' | 'claimed' | 'expired' | 'error';
+
+function isExpired(error: unknown): boolean {
+  const response = (error as { response?: {
+    status?: number;
+    data?: { code?: string; status?: string; error?: { code?: string } };
+  } } | null)?.response;
+  const code = response?.data?.code ?? response?.data?.error?.code ?? response?.data?.status;
+  return response?.status === 410 || code === 'EXPIRED' || code === 'GIFT_EXPIRED'
+    || code === 'GIFT_CLAIM_EXPIRED';
+}
 
 export default function GiftClaimPage() {
   const { token } = useParams<{ token: string }>();
@@ -22,24 +32,36 @@ export default function GiftClaimPage() {
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
-    if (!token) return;
+    if (!token) {
+      setErrorMsg('Gift not found.');
+      setState('error');
+      return;
+    }
+    let active = true;
+    setState('loading');
+    setGift(null);
     giftsApi
       .getByToken(token)
       .then((g) => {
+        if (!active) return;
         setGift(g);
         if (g.status === 'CLAIMED') {
           setState('claimed');
         } else if (g.status === 'EXPIRED') {
-          setErrorMsg('This gift link has expired.');
-          setState('error');
-        } else {
+          setState('expired');
+        } else if (g.status === 'PENDING') {
           setState('ready');
+        } else {
+          setErrorMsg('Gift not found or temporarily unavailable.');
+          setState('error');
         }
       })
       .catch((err: unknown) => {
-        setErrorMsg(err instanceof Error ? err.message : 'Gift not found.');
-        setState('error');
+        if (!active) return;
+        setErrorMsg('Gift not found or temporarily unavailable.');
+        setState(isExpired(err) ? 'expired' : 'error');
       });
+    return () => { active = false; };
   }, [token]);
 
   const handleClaim = async () => {
@@ -49,14 +71,23 @@ export default function GiftClaimPage() {
     }
     setState('claiming');
     try {
-      await giftsApi.claim(token);
+      const result = await giftsApi.claim(token);
+      if (result?.status === 'EXPIRED') {
+        setState('expired');
+        return;
+      }
+      if (result?.status !== 'CLAIMED') throw new Error('Claim not confirmed');
       setState('claimed');
       toast.success({
         title: 'Course claimed!',
         description: 'The gifted course has been added to your dashboard.',
       });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Failed to claim gift.';
+      if (isExpired(err)) {
+        setState('expired');
+        return;
+      }
+      const message = 'Unable to claim this gift. Please try again later.';
       setErrorMsg(message);
       setState('error');
       toast.error({ title: 'Claim failed', description: message });
@@ -73,17 +104,21 @@ export default function GiftClaimPage() {
   }
 
   // ── Error ──────────────────────────────────────────────────────────────
-  if (state === 'error') {
+  if (state === 'expired' || state === 'error') {
     return (
       <div className="flex min-h-screen items-center justify-center bg-ink-50 px-4">
         <div className="w-full max-w-md text-center">
           <AlertCircle className="mx-auto mb-3 h-10 w-10 text-red-400" aria-hidden="true" />
           <h1 className="mb-2 font-display text-2xl font-bold text-ink-900">
-            Gift unavailable
+            {state === 'expired' ? 'This gift link has expired' : 'Gift unavailable'}
           </h1>
-          <p className="mb-6 text-sm text-ink-500">{errorMsg}</p>
+          <p role="status" className="mb-6 text-sm text-ink-500">
+            {state === 'expired'
+              ? 'This link can no longer be used. Ask the sender for a new gift or browse the course marketplace.'
+              : errorMsg}
+          </p>
           <Link href="/courses" className="btn-primary inline-flex px-6 py-3">
-            Browse courses
+            {state === 'expired' ? 'Browse course marketplace' : 'Browse courses'}
           </Link>
         </div>
       </div>
