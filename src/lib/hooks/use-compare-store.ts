@@ -8,6 +8,7 @@ export const MAX_COMPARE = 3;
 interface CompareStore {
   courses: Course[];
   add: (course: Course) => void;
+  replace: (courseId: string, course: Course) => void;
   remove: (courseId: string) => void;
   clear: () => void;
 }
@@ -22,6 +23,12 @@ export const useCompareStore = create<CompareStore>()(
         if (courses.length >= MAX_COMPARE) return;
         if (courses.some((c) => c.id === course.id)) return;
         set({ courses: [...courses, course] });
+      },
+
+      replace: (courseId, course) => {
+        const { courses } = get();
+        if (courses.some((item) => item.id === course.id)) return;
+        set({ courses: courses.map((item) => item.id === courseId ? course : item) });
       },
 
       remove: (courseId) => {
