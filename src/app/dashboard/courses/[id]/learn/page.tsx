@@ -12,6 +12,7 @@ import { coursesApi, enrollmentsApi, lessonsApi } from '@/lib/api/services';
 import { formatDuration, cn } from '@/lib/utils';
 import CourseCompletionModal from '@/components/learn/CourseCompletionModal';
 import { AutoplayCountdown } from '@/components/learn/AutoplayCountdown';
+import { useToastContext } from '@/components/ui/ToastProvider';
 import type { Course, Enrollment, Lesson } from '@/types';
 
 // ── Dynamic import: heavy client-only video player ─────────────────────────
@@ -51,6 +52,8 @@ export default function LearnPage() {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [marking, setMarking] = useState(false);
+  const markingRef = useRef(false);
+  const toast = useToastContext();
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>("lessons");
   const [showCompletionModal, setShowCompletionModal] = useState(false);
 
@@ -175,13 +178,32 @@ export default function LearnPage() {
     ) ?? false;
 
   const handleMarkComplete = async () => {
-    if (!activeLesson || !enrollment || marking) return;
+    if (!activeLesson || !enrollment || markingRef.current || isLessonCompleted(activeLesson.id)) return;
+    markingRef.current = true;
     setMarking(true);
+    const previous = enrollment;
+    const lessonId = activeLesson.id;
+    // Optimistic update so progress % recalculates immediately
+    setEnrollment({
+      ...enrollment,
+      lessonProgress: [
+        ...(enrollment.lessonProgress ?? []).filter((p: { lessonId: string }) => p.lessonId !== lessonId),
+        { ...(enrollment.lessonProgress?.find((p: { lessonId: string }) => p.lessonId === lessonId) ?? {}), lessonId, completed: true },
+      ],
+    } as Enrollment);
     try {
-      await lessonsApi.markComplete(activeLesson.id, enrollment.id);
+      await lessonsApi.markComplete(lessonId, enrollment.id);
       const updated = await enrollmentsApi.get(id);
       setEnrollment(updated);
+      toast.success({
+        title: 'Lesson completed',
+        description: nextLesson ? `Up next: ${nextLesson.title}` : undefined,
+      });
+    } catch {
+      setEnrollment(previous);
+      toast.error({ title: 'Could not mark lesson complete', description: 'Please try again.' });
     } finally {
+      markingRef.current = false;
       setMarking(false);
     }
   };
@@ -255,6 +277,14 @@ export default function LearnPage() {
                 )}
                 {isLessonCompleted(activeLesson.id) ? 'Completed' : 'Mark complete'}
               </button>
+              {isLessonCompleted(activeLesson.id) && nextLesson && (
+                <button
+                  onClick={goToNext}
+                  className="flex shrink-0 items-center gap-2 rounded-lg border border-ink-200 px-4 py-2 text-sm font-medium text-ink-900 hover:bg-ink-50"
+                >
+                  Next lesson
+                </button>
+              )}
             </div>
 
             {activeLesson.description && (
