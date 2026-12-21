@@ -26,6 +26,10 @@ const RETRYABLE_STATUSES = new Set([429, 503]);
 const NO_RETRY_STATUSES = new Set([400, 401, 403, 404]);
 
 function isRetryable(err: AxiosError): boolean {
+  // A lost response does not mean the gift purchase or claim failed.
+  if (err.config?.method === 'post' && ['/gifts', '/gifts/claim'].includes(err.config.url ?? '')) {
+    return false;
+  }
   // Network timeout (no response at all)
   if (!err.response) return true;
 
@@ -64,6 +68,10 @@ apiClient.interceptors.response.use(
 
     // Redirect to login on 401 (only after retries are exhausted / not retryable)
     if (err.response?.status === 401 && typeof window !== 'undefined') {
+      // Let the claim page preserve the gift before starting sign-in.
+      if (config?.url === '/gifts/lookup' || config?.url === '/gifts/claim') {
+        return Promise.reject(err);
+      }
       localStorage.removeItem('sorobanlard_token');
       window.location.href = '/login';
     }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
 import { ArrowLeft, AlertCircle, Loader2 } from 'lucide-react';
@@ -29,7 +29,10 @@ export default function GiftCheckoutPage() {
       .finally(() => setLoading(false));
   }, [courseId]);
 
+  const submitting = useRef(false);
   const handleSubmit = async (values: GiftFormValues) => {
+    if (submitting.current) return;
+    submitting.current = true;
     try {
       const gift = await giftsApi.create({
         courseId,
@@ -38,11 +41,11 @@ export default function GiftCheckoutPage() {
         deliveryDate: values.deliveryDate,
       });
       router.push(
-        `/gift/${courseId}/confirmation?token=${gift.claimToken}&recipient=${encodeURIComponent(values.recipientEmail)}`,
+        `/gift/${courseId}/confirmation?token=${encodeURIComponent(gift.claimToken)}&recipient=${encodeURIComponent(values.recipientEmail)}`,
       );
-    } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : 'Failed to send gift. Please try again.';
+    } catch {
+      submitting.current = false;
+      const message = 'Could not confirm the gift. Check your purchases before trying again.';
       toast.error({ title: 'Gift failed', description: message });
     }
   };
