@@ -1,5 +1,7 @@
 'use client';
 
+import CourseLoading from './loading';
+
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -76,11 +78,7 @@ export default function CourseDetailPage() {
     }
   };
 
-  if (loading) return (
-    <div className="flex justify-center py-16">
-      <Loader2 className="w-6 h-6 text-saffron-500 animate-spin" />
-    </div>
-  );
+  if (loading) return <CourseLoading />;
 
   if (!course) return (
     <div className="text-center py-16">

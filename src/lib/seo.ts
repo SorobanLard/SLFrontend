@@ -33,6 +33,11 @@ export const PUBLIC_ROUTES: Array<{
 }> = [
     { path: '/', changeFrequency: 'daily', priority: 1 },
     { path: '/courses', changeFrequency: 'daily', priority: 0.9 },
+    { path: '/courses/free', changeFrequency: 'daily', priority: 0.8 },
+    { path: '/courses/new', changeFrequency: 'daily', priority: 0.8 },
+    { path: '/courses/top-rated', changeFrequency: 'daily', priority: 0.8 },
+    // Individual learner records are deliberately noindex.
+    { path: '/certificates', changeFrequency: 'monthly', priority: 0.5 },
     { path: '/pricing', changeFrequency: 'monthly', priority: 0.7 },
     { path: '/signup', changeFrequency: 'monthly', priority: 0.5 },
     { path: '/help', changeFrequency: 'monthly', priority: 0.5 },

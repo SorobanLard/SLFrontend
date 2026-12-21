@@ -1,6 +1,6 @@
 import type { MetadataRoute } from 'next';
 import { getCategoriesForSitemap, getCoursesForSitemap } from '@/lib/api/server';
-import { absoluteUrl, PUBLIC_ROUTES } from '@/lib/seo';
+import { absoluteUrl, DISALLOWED_PATHS, PUBLIC_ROUTES } from '@/lib/seo';
 
 /** Regenerate the sitemap hourly rather than pinning it at build time. */
 export const revalidate = 3600;
@@ -29,12 +29,22 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.7,
   }));
 
-  const courseRoutes: MetadataRoute.Sitemap = courses.map((course) => ({
-    url: absoluteUrl(`/courses/${course.id}`),
-    lastModified: course.updatedAt ? new Date(course.updatedAt) : now,
-    changeFrequency: 'weekly',
-    priority: 0.8,
-  }));
+  const courseRoutes: MetadataRoute.Sitemap = courses
+    .filter((course) => course.status === 'ACTIVE' && course.id && !/^\.{1,2}$/.test(course.id))
+    .map((course) => ({
+      url: absoluteUrl(`/courses/${encodeURIComponent(course.id)}`),
+      lastModified: course.updatedAt && Number.isFinite(Date.parse(course.updatedAt)) ? new Date(course.updatedAt) : now,
+      changeFrequency: 'weekly',
+      priority: 0.8,
+    }));
 
-  return [...staticRoutes, ...categoryRoutes, ...courseRoutes];
+  const routes = [...staticRoutes, ...categoryRoutes, ...courseRoutes];
+  const seen = new Set<string>();
+  return routes.filter(({ url }) => {
+    const { pathname } = new URL(url);
+    if (DISALLOWED_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`))) return false;
+    if (seen.has(url)) return false;
+    seen.add(url);
+    return true;
+  });
 }
