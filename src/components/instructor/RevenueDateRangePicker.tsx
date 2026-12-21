@@ -2,10 +2,10 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Calendar, ChevronDown } from 'lucide-react';
-import { format, parseISO, startOfMonth, subMonths } from 'date-fns';
+import { differenceInCalendarDays, format, parseISO, startOfMonth, subDays, subMonths } from 'date-fns';
 import { cn } from '@/lib/utils';
 
-export type RevenuePreset = '3m' | '6m' | '12m' | 'custom';
+export type RevenuePreset = '1w' | '1m' | '3m' | '6m' | '12m' | 'custom';
 
 export interface RevenueDateRange {
   preset: RevenuePreset;
@@ -15,7 +15,9 @@ export interface RevenueDateRange {
   to: string;
 }
 
-const PRESETS: { value: Exclude<RevenuePreset, 'custom'>; label: string; months: number }[] = [
+const PRESETS: { value: Exclude<RevenuePreset, 'custom'>; label: string; months?: number; days?: number }[] = [
+  { value: '1w', label: 'Week', days: 7 },
+  { value: '1m', label: 'Month', days: 30 },
   { value: '3m', label: 'Last 3M', months: 3 },
   { value: '6m', label: 'Last 6M', months: 6 },
   { value: '12m', label: 'Last 12M', months: 12 },
@@ -25,8 +27,12 @@ const ISO_DAY = 'yyyy-MM-dd';
 
 /** Build the range for a preset: the start of the month N-1 months ago through today. */
 export const rangeForPreset = (preset: Exclude<RevenuePreset, 'custom'>): RevenueDateRange => {
-  const months = PRESETS.find((p) => p.value === preset)?.months ?? 12;
+  const def = PRESETS.find((p) => p.value === preset);
   const today = new Date();
+  if (def?.days) {
+    return { preset, from: format(subDays(today, def.days - 1), ISO_DAY), to: format(today, ISO_DAY) };
+  }
+  const months = def?.months ?? 12;
   return {
     preset,
     from: format(startOfMonth(subMonths(today, months - 1)), ISO_DAY),
@@ -36,6 +42,17 @@ export const rangeForPreset = (preset: Exclude<RevenuePreset, 'custom'>): Revenu
 
 export const formatRangeLabel = (range: RevenueDateRange) =>
   `${format(parseISO(range.from), 'MMM d, yyyy')} – ${format(parseISO(range.to), 'MMM d, yyyy')}`;
+
+/** The period of equal length immediately before the given range, for comparisons. */
+export const previousRange = (range: RevenueDateRange): RevenueDateRange => {
+  const from = parseISO(range.from);
+  const length = differenceInCalendarDays(parseISO(range.to), from) + 1;
+  return {
+    preset: 'custom',
+    from: format(subDays(from, length), ISO_DAY),
+    to: format(subDays(from, 1), ISO_DAY),
+  };
+};
 
 interface RevenueDateRangePickerProps {
   value: RevenueDateRange;

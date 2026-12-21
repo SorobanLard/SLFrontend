@@ -106,6 +106,7 @@ export function SocialShare({
   className,
 }: SocialShareProps) {
   const [copied, setCopied] = useState(false);
+  const [status, setStatus] = useState('');
 
   const shareUrl = toAbsoluteUrl(url);
   const encodedUrl = encodeURIComponent(shareUrl);
@@ -115,12 +116,37 @@ export function SocialShare({
 
   const handleCopyLink = async () => {
     if (!shareUrl) return;
+    // Prefer the native share sheet; fall back to clipboard copy.
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: achievementText, text: achievementText, url: shareUrl });
+        setStatus('Shared successfully');
+        return;
+      } catch (err) {
+        if ((err as DOMException)?.name === 'AbortError') return;
+      }
+    }
     try {
-      await navigator.clipboard.writeText(shareUrl);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+      } else {
+        const el = document.createElement('textarea');
+        el.value = shareUrl;
+        el.setAttribute('readonly', '');
+        el.style.position = 'absolute';
+        el.style.left = '-9999px';
+        document.body.appendChild(el);
+        el.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(el);
+        if (!ok) throw new Error('execCommand copy failed');
+      }
       setCopied(true);
+      setStatus('Link copied to clipboard');
       setTimeout(() => setCopied(false), 2000);
     } catch (err) {
       console.error('Failed to copy link:', err);
+      setStatus('Could not copy link. Please copy it manually.');
     }
   };
 
@@ -234,6 +260,9 @@ export function SocialShare({
           )}
         </button>
       </div>
+      <p role="status" aria-live="polite" className="sr-only">
+        {status}
+      </p>
     </div>
   );
 }
