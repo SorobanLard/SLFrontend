@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { PaymentMethod } from '@stripe/stripe-js';
 import { AlertCircle, CreditCard, Plus, Star, Trash2 } from 'lucide-react';
 import { AddPaymentMethodModal } from '@/components/checkout/AddPaymentMethodModal';
@@ -37,6 +37,8 @@ export default function PaymentMethodsPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const removing = useRef(false);
+  const [removeError, setRemoveError] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState<SavedPaymentMethod | null>(null);
   const [pending, setPending] = useState<PendingAction | null>(null);
 
@@ -99,22 +101,35 @@ export default function PaymentMethodsPage() {
 
   const handleRemove = async () => {
     const method = confirmRemove;
-    if (!method) return;
+    if (!method || pending || removing.current) return;
+    removing.current = true;
+    setRemoveError(false);
 
     setPending({ id: method.id, kind: 'remove' });
+    const snapshot = methods;
+    const remaining = snapshot.filter((card) => card.id !== method.id);
+    setMethods(remaining);
     try {
       await paymentMethodsApi.remove(method.id);
-      setMethods((prev) => prev.filter((m) => m.id !== method.id));
-      setConfirmRemove(null);
-      toast.success({ title: 'Card removed', description: `${cardBrandLabel(method.brand)} ending in ${method.last4} was removed.` });
-      // Removing the default promotes another card server-side; pick that up.
-      if (method.isDefault) {
-        paymentMethodsApi.list().then((list) => setMethods(sortMethods(list))).catch(() => {});
-      }
     } catch {
-      toast.error({ title: 'Could not remove card', description: 'Please try again.' });
+      setMethods(snapshot);
+      setRemoveError(true);
+      return;
     } finally {
+      removing.current = false;
       setPending(null);
+    }
+
+    setConfirmRemove(null);
+    toast.success({ title: 'Card removed', description: `${cardBrandLabel(method.brand)} ending in ${method.last4} was removed.` });
+    if (method.isDefault && remaining.length) {
+      const refreshed = await paymentMethodsApi.list().catch(() => null);
+      if (refreshed && remaining.every((card) => refreshed.some((item) => item.id === card.id))) {
+        // Do not overwrite a more recent add, removal or change of default.
+        setMethods((current) => current === remaining
+          ? sortMethods(refreshed.filter((card) => card.id !== method.id))
+          : current);
+      }
     }
   };
 
@@ -138,7 +153,7 @@ export default function PaymentMethodsPage() {
           </div>
           <Button
             onClick={() => setAddOpen(true)}
-            disabled={loading}
+            disabled={loading || pending !== null}
             icon={<Plus className="w-4 h-4" aria-hidden="true" />}
           >
             Add payment method
@@ -237,7 +252,7 @@ export default function PaymentMethodsPage() {
                   <Button
                     variant="tertiary"
                     size="sm"
-                    onClick={() => setConfirmRemove(method)}
+                    onClick={() => { setRemoveError(false); setConfirmRemove(method); }}
                     disabled={pending !== null}
                     aria-label={`Remove ${label}`}
                     icon={<Trash2 className="h-3.5 w-3.5" aria-hidden="true" />}
@@ -258,12 +273,14 @@ export default function PaymentMethodsPage() {
         destructive
         title="Remove this card?"
         description={
-          confirmRemove
+          removeError ? (
+            <span role="alert">Removal of the card ending in {confirmRemove?.last4} could not be confirmed. Your list was restored. Retry or cancel.</span>
+          ) : confirmRemove
             ? `${cardBrandLabel(confirmRemove.brand)} ending in ${confirmRemove.last4} will no longer be available at checkout.` +
               (confirmRemove.isDefault && methods.length > 1 ? ' Your next saved card will become the default.' : '')
             : undefined
         }
-        confirmLabel="Remove card"
+        confirmLabel={removeError ? 'Retry removal' : 'Remove card'}
         loadingText="Removing…"
         isLoading={pending?.kind === 'remove'}
         onConfirm={handleRemove}

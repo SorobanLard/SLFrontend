@@ -41,7 +41,7 @@ export function useProfileCompletion(user: User | null, role: UserRole = 'STUDEN
         key: 'avatar',
         label: 'Profile photo',
         href: '/dashboard/profile',
-        completed: !!user.avatarUrl,
+        completed: !!user.avatarUrl?.trim(),
       },
       {
         key: 'name',

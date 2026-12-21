@@ -32,7 +32,9 @@ export default function ProfilePage() {
       .getMe()
       .then((u) => {
         if (!mounted) return;
+        if (!u) throw new Error('Failed to load profile');
         setMe(u);
+        updateUser(u);
         setName(u.name ?? '');
         setEmail(u.email ?? '');
         setBio(u.bio ?? '');
@@ -40,10 +42,14 @@ export default function ProfilePage() {
       .catch((e) => { if (mounted) setError(e?.message ?? 'Failed to load profile'); })
       .finally(() => { if (mounted) setLoading(false); });
     return () => { mounted = false; };
-  }, []);
+  }, [updateUser]);
 
   const handleSave = async () => {
-    if (!name.trim()) return;
+    if (!me || saving) return;
+    if (!name.trim()) {
+      setError('Enter your name before saving.');
+      return;
+    }
     setSaving(true);
     setError(null);
     setSaved(false);
@@ -51,10 +57,11 @@ export default function ProfilePage() {
       const updated = await usersApi.updateMe({
         name:  name.trim(),
         email: email.trim() || undefined,
-        bio:   bio.trim()   || undefined,
+        bio:   bio.trim(),
       });
-      setMe(updated);
-      updateUser({ name: updated.name, email: updated.email });
+      if (!updated) throw new Error('Failed to save profile');
+      setMe((previous) => ({ ...previous, ...updated }));
+      updateUser(updated);
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
     } catch (e: any) {
@@ -89,8 +96,13 @@ export default function ProfilePage() {
       </div>
 
       {error && (
-        <div className="card p-4 mb-5 border border-red-100 text-red-700 bg-red-50">
+        <div role="alert" className="card p-4 mb-5 border border-red-100 text-red-700 bg-red-50">
           {error}
+          {!me && (
+            <button type="button" className="ml-2 underline" onClick={() => window.location.reload()}>
+              Retry loading profile
+            </button>
+          )}
         </div>
       )}
 
@@ -110,7 +122,7 @@ export default function ProfilePage() {
           </div>
 
           {/* Profile Completion Indicator */}
-          <ProfileCompletion variant="card" className="mt-5" />
+          {me && <ProfileCompletion profile={me} variant="card" className="mt-5" />}
         </div>
 
         {/* ── Col 2: Info form ── */}
@@ -176,14 +188,14 @@ export default function ProfilePage() {
                 <button
                   type="button"
                   onClick={handleSave}
-                  disabled={saving}
+                  disabled={saving || !me}
                   className="btn-primary inline-flex items-center gap-2"
                 >
                   {saving ? 'Saving…' : 'Save changes'}
                 </button>
 
                 {saved && (
-                  <span className="inline-flex items-center gap-2 text-xs font-medium text-leaf-700 bg-leaf-50 border border-leaf-200 px-3 py-1.5 rounded-full">
+                  <span role="status" className="inline-flex items-center gap-2 text-xs font-medium text-leaf-700 bg-leaf-50 border border-leaf-200 px-3 py-1.5 rounded-full">
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     Saved
                   </span>

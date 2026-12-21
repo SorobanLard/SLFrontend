@@ -1,12 +1,14 @@
 'use client';
 
 import Link from 'next/link';
+import type { User } from '@/types';
 import { CheckCircle2, Circle } from 'lucide-react';
 import { useAuthStore } from '@/lib/hooks/use-auth-store';
 import { useProfileCompletion } from '@/lib/hooks/use-profile-completion';
 import { cn } from '@/lib/utils';
 
 interface ProfileCompletionProps {
+  profile?: User;
   className?: string;
   variant?: 'sidebar' | 'card';
 }
@@ -21,8 +23,9 @@ interface ProfileCompletionProps {
  * - 'sidebar': Compact version for sidebar (shows progress bar + percentage)
  * - 'card': Full card with checklist items
  */
-export function ProfileCompletion({ className, variant = 'card' }: ProfileCompletionProps) {
-  const { user } = useAuthStore();
+export function ProfileCompletion({ profile, className, variant = 'card' }: ProfileCompletionProps) {
+  const { user: storedUser } = useAuthStore();
+  const user = profile ?? storedUser;
   const { percentage, items, isComplete, completedCount, totalCount } =
     useProfileCompletion(user, user?.role);
 
@@ -95,6 +98,8 @@ function SidebarVariant({
               aria-valuemin={0}
               aria-valuemax={100}
               role="progressbar"
+              aria-label="Profile completion"
+              aria-valuetext={`${percentage}% complete, ${completedCount} of ${totalCount} items`}
             />
           </div>
           <Link
@@ -149,12 +154,13 @@ function CardVariant({
             aria-valuemin={0}
             aria-valuemax={100}
             role="progressbar"
-            aria-label={`Profile ${percentage}% complete`}
+            aria-label="Profile completion"
+            aria-valuetext={`${percentage}% complete, ${completedCount} of ${totalCount} items`}
           />
         </div>
 
         {/* Progress text */}
-        <p className="text-xs text-ink-500 mt-2">
+        <p role="status" className="text-xs text-ink-500 mt-2">
           {completedCount} of {totalCount} items completed
         </p>
       </div>

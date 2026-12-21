@@ -1,6 +1,8 @@
 import { apiClient } from "./client";
 import type {
   ApiResponse,
+  Gift,
+  SavedPaymentMethod,
   PaginatedResponse,
   Course,
   Enrollment,
@@ -691,10 +693,35 @@ export const promoCodesApi = {
 };
 
 // ----------------------------------------------------------
+// Gifts
+// ----------------------------------------------------------
+export const giftsApi = {
+  create: async (payload: {
+    courseId: string;
+    recipientEmail: string;
+    message?: string;
+    deliveryDate: string;
+  }): Promise<Gift> => {
+    const { data } = await apiClient.post<ApiResponse<Gift>>('/gifts', payload);
+    return data.data;
+  },
+  // Keep claim secrets out of API URLs and access logs.
+  getByToken: async (token: string): Promise<Gift> => {
+    const { data } = await apiClient.post<ApiResponse<Gift>>('/gifts/lookup', { token });
+    return data.data;
+  },
+  claim: async (token: string): Promise<Gift> => {
+    const { data } = await apiClient.post<ApiResponse<Gift>>('/gifts/claim', { token });
+    return data.data;
+  },
+};
+
+// ----------------------------------------------------------
 // Saved payment methods
 // ----------------------------------------------------------
 // Falls back to per-user localStorage until the payments service exposes
 // these endpoints. Only Stripe's non-sensitive card summary is stored.
+const PAYMENT_METHODS_STORAGE_KEY = 'sorobanlard_payment_methods';
 const paymentMethodsStorageKey = () => `${PAYMENT_METHODS_STORAGE_KEY}:${currentUserKey()}`;
 const readSavedPaymentMethods = () => readStorage<SavedPaymentMethod[]>(paymentMethodsStorageKey(), []);
 const writeSavedPaymentMethods = (methods: SavedPaymentMethod[]) => {
@@ -735,10 +762,15 @@ export const paymentMethodsApi = {
   },
 
   remove: async (paymentMethodId: string): Promise<void> => {
+    // A failed server deletion must reach the confirmation dialog.
+    await apiClient.delete(`/payment-methods/${encodeURIComponent(paymentMethodId)}`);
     try {
-      await apiClient.delete(`/payment-methods/${paymentMethodId}`);
+      const stored = readSavedPaymentMethods();
+      if (stored.some((method) => method.id === paymentMethodId)) {
+        writeSavedPaymentMethods(stored.filter((method) => method.id !== paymentMethodId));
+      }
     } catch {
-      writeSavedPaymentMethods(readSavedPaymentMethods().filter((m) => m.id !== paymentMethodId));
+      // A cache write failure cannot undo a confirmed server deletion.
     }
   },
 
