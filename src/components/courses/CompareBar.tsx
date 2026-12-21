@@ -46,19 +46,25 @@ export function CompareBar() {
   // would only cover page content.
   if (courses.length === 0) return null;
 
+  const remaining = Math.max(0, MAX_COMPARE - courses.length);
   return (
     <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-ink-200 shadow-lg z-40">
       <div className="max-w-7xl mx-auto px-4 py-4">
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-4 flex-1 overflow-x-auto">
-            <span className="text-sm font-semibold text-ink-900 whitespace-nowrap">
-              Compare ({courses.length}/{MAX_COMPARE})
-            </span>
-            <div className="flex gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 basis-full flex-col gap-2 lg:flex-1">
+            <div role="status" className="text-sm text-ink-900">
+              <span className="font-semibold">
+                Compare ({courses.length}/{MAX_COMPARE})
+              </span>
+              {remaining === 0
+                ? ' · No slots left. Remove a course or replace it on another card.'
+                : ` · ${remaining} ${remaining === 1 ? 'slot' : 'slots'} left`}
+            </div>
+            <div className="flex gap-3 overflow-x-auto">
               {courses.map((course) => (
                 <div
                   key={course.id}
-                  className="relative flex items-center gap-2 bg-ink-50 rounded-lg p-2 pr-8"
+                  className="relative flex shrink-0 items-center gap-2 bg-ink-50 rounded-lg p-2 pr-8"
                 >
                   <div className="relative w-16 h-10 rounded overflow-hidden flex-shrink-0">
                     {course.thumbnailUrl ? (
@@ -119,7 +125,7 @@ export function CompareBar() {
             </div>
           </div>
           
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => router.push('/compare')}
               className="btn-primary px-6 py-2 text-sm whitespace-nowrap"

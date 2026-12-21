@@ -26,6 +26,9 @@ const RETRYABLE_STATUSES = new Set([429, 503]);
 const NO_RETRY_STATUSES = new Set([400, 401, 403, 404]);
 
 function isRetryable(err: AxiosError): boolean {
+  // A lost response can follow a successful deletion. Only retry on user action.
+  if (err.config?.method?.toLowerCase() === 'delete' && err.config.url === '/users/me') return false;
+
   // Network timeout (no response at all)
   if (!err.response) return true;
 

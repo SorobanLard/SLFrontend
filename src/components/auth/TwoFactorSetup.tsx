@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Download, Copy, Eye, EyeOff, Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
 import { useToastContext } from '@/components/ui/ToastProvider';
 import { twoFactorApi } from '@/lib/api/services';
@@ -17,7 +17,34 @@ export function TwoFactorSetup() {
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState<string>('');
   const [showBackupCodes, setShowBackupCodes] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const [saved, setSaved] = useState(false);
+  const needsWarning = step === 'backup-codes' && backupCodes.length > 0 && !saved;
+
+  useEffect(() => {
+    if (!needsWarning) return;
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    const beforeLink = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey ||
+          event.altKey || event.button !== 0 || !(event.target instanceof Element)) return;
+      const link = event.target.closest<HTMLAnchorElement>('a[href]');
+      if (!link || link.target === '_blank' || link.hasAttribute('download') ||
+          link.origin !== window.location.origin || link.pathname === window.location.pathname) return;
+      if (!window.confirm('Leave setup? You may lose access to your backup codes.')) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener('beforeunload', beforeUnload);
+    document.addEventListener('click', beforeLink, true);
+    return () => {
+      window.removeEventListener('beforeunload', beforeUnload);
+      document.removeEventListener('click', beforeLink, true);
+    };
+  }, [needsWarning]);
 
   const handleEnable = async () => {
     setIsLoading(true);
@@ -57,7 +84,14 @@ export function TwoFactorSetup() {
     setIsLoading(true);
     try {
       const result = await twoFactorApi.setupVerify(code);
-      setBackupCodes(result.backupCodes);
+      setQrCode('');
+      setCode('');
+      setSaved(false);
+      setFeedback('');
+      setShowBackupCodes(false);
+      setBackupCodes(Array.isArray(result.backupCodes)
+        ? result.backupCodes.filter((value) => typeof value === 'string' && value.trim())
+        : []);
       setStep('backup-codes');
       toast.success({
         title: 'Two-Factor Authentication Enabled',
@@ -76,6 +110,7 @@ export function TwoFactorSetup() {
   };
 
   const handleDisable = async () => {
+    if (needsWarning && !window.confirm('Disable two-factor authentication and discard these codes?')) return;
     const confirmCode = prompt('Enter your 6-digit 2FA code to disable two-factor authentication:');
     if (!confirmCode) return;
 
@@ -101,28 +136,31 @@ export function TwoFactorSetup() {
   };
 
   const downloadBackupCodes = () => {
-    const content = backupCodes.join('\n');
-    const blob = new Blob([content], { type: 'text/plain' });
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'sorobanlard-backup-codes.txt';
-    a.click();
-    window.URL.revokeObjectURL(url);
-    toast.success({
-      title: 'Downloaded',
-      description: 'Backup codes saved to your device.',
-    });
+    const link = document.createElement('a');
+    let url = '';
+    try {
+      const file = new Blob([backupCodes.join('\n')], { type: 'text/plain;charset=utf-8' });
+      url = URL.createObjectURL(file);
+      link.href = url;
+      link.download = 'sorobanlard-backup-codes.txt';
+      document.body.appendChild(link);
+      link.click();
+      setFeedback('Download started. Check that the file was saved securely.');
+    } catch {
+      setFeedback('Download failed. Copy the codes or save them manually.');
+    } finally {
+      link.remove();
+      if (url) window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
   };
 
-  const copyBackupCodes = () => {
-    navigator.clipboard.writeText(backupCodes.join('\n'));
-    setCopied(true);
-    toast.success({
-      title: 'Copied',
-      description: 'Backup codes copied to clipboard.',
-    });
-    setTimeout(() => setCopied(false), 2000);
+  const copyBackupCodes = async () => {
+    try {
+      await navigator.clipboard.writeText(backupCodes.join('\n'));
+      setFeedback('Backup codes copied. Paste them into a secure location.');
+    } catch {
+      setFeedback('Could not copy the codes. Download them or select Show codes.');
+    }
   };
 
   if (step === 'inactive') {
@@ -238,48 +276,75 @@ export function TwoFactorSetup() {
           </div>
         </div>
 
-        <div>
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="font-semibold text-[#26215C]">Backup Codes</h3>
-            <button
-              type="button"
-              onClick={() => setShowBackupCodes(!showBackupCodes)}
-              className="text-[#7F77DD] hover:text-[#3C3489]"
-              aria-label={showBackupCodes ? 'Hide codes' : 'Show codes'}
-            >
-              {showBackupCodes ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-            </button>
-          </div>
-
-          <div className="rounded-[16px] border border-[#D3D0F2] bg-[#F8F7FF] p-4">
-            <div className="grid grid-cols-2 gap-2 font-mono text-sm text-[#26215C]">
-              {backupCodes.map((backupCode, index) => (
-                <div key={index} className="rounded bg-white px-3 py-2 text-center">
-                  {showBackupCodes ? backupCode : '••••••••'}
-                </div>
-              ))}
+        {backupCodes.length > 0 ? (
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-semibold text-[#26215C]">Backup Codes</h3>
+              <button
+                type="button"
+                onClick={() => setShowBackupCodes(!showBackupCodes)}
+                className="text-[#7F77DD] hover:text-[#3C3489]"
+                aria-label={showBackupCodes ? 'Hide codes' : 'Show codes'}
+              >
+                {showBackupCodes ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
             </div>
-          </div>
 
-          <div className="mt-4 flex gap-3">
+            <div className="rounded-[16px] border border-[#D3D0F2] bg-[#F8F7FF] p-4">
+              <div className="grid grid-cols-2 gap-2 font-mono text-sm text-[#26215C]">
+                {backupCodes.map((backupCode, index) => (
+                  <div key={index} className="rounded bg-white px-3 py-2 text-center">
+                    {showBackupCodes ? backupCode : '••••••••'}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="mt-4 flex gap-3">
+              <button
+                type="button"
+                onClick={downloadBackupCodes}
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-[#D3D0F2] bg-white px-4 py-2.5 text-sm font-semibold text-[#26215C] transition hover:bg-[#EEEDFE]"
+              >
+                <Download className="h-4 w-4" />
+                Download
+              </button>
+              <button
+                type="button"
+                onClick={copyBackupCodes}
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-[#D3D0F2] bg-white px-4 py-2.5 text-sm font-semibold text-[#26215C] transition hover:bg-[#EEEDFE]"
+              >
+                <Copy className="h-4 w-4" />
+                Copy
+              </button>
+            </div>
+            <p role="status" aria-live="polite" className="mt-2 text-sm text-ink-700">{feedback}</p>
+            <p className="mt-3 text-sm text-ink-700">
+              Save these codes privately before leaving. The downloaded file is plain text.
+            </p>
+            <label className="mt-3 flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={saved} onChange={(event) => setSaved(event.target.checked)} />
+              I have saved my backup codes securely.
+            </label>
             <button
               type="button"
-              onClick={downloadBackupCodes}
-              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-[#D3D0F2] bg-white px-4 py-2.5 text-sm font-semibold text-[#26215C] transition hover:bg-[#EEEDFE]"
+              className="btn-primary mt-3"
+              onClick={() => {
+                if (!saved && !window.confirm('Finish without saving? These codes will disappear.')) return;
+                setBackupCodes([]);
+                setShowBackupCodes(false);
+                setFeedback('');
+                setSaved(true);
+              }}
             >
-              <Download className="h-4 w-4" />
-              Download
-            </button>
-            <button
-              type="button"
-              onClick={copyBackupCodes}
-              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-[#D3D0F2] bg-white px-4 py-2.5 text-sm font-semibold text-[#26215C] transition hover:bg-[#EEEDFE]"
-            >
-              <Copy className="h-4 w-4" />
-              {copied ? 'Copied!' : 'Copy'}
+              Finish setup
             </button>
           </div>
-        </div>
+        ) : saved ? (
+          <p role="status">Setup complete. Backup codes are no longer displayed.</p>
+        ) : (
+          <p role="alert">No backup codes were returned. Contact support before signing out.</p>
+        )}
 
         <button
           type="button"

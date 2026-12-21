@@ -54,7 +54,11 @@ function CourseCardComponent({
   const isComparing = useCompareStore((state) => state.courses.some((c) => c.id === course.id));
   const addToCompare = useCompareStore((state) => state.add);
   const removeFromCompare = useCompareStore((state) => state.remove);
-  const compareCount = useCompareStore((state) => state.courses.length);
+  const compared = useCompareStore((state) => state.courses);
+  const replace = useCompareStore((state) => state.replace);
+  const remaining = Math.max(0, MAX_COMPARE - compared.length);
+  const compareRef = useRef<HTMLInputElement>(null);
+  const [replaced, setReplaced] = useState(false);
   const [isHovered, setIsHovered]     = useState(false);
   const [showPreview, setShowPreview]  = useState(false);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -64,6 +68,13 @@ function CourseCardComponent({
   const reviewCount  = course.reviewCount ?? 0;
   const hasDiscount  = course.originalPrice != null && course.originalPrice > course.price;
   const discountPct  = hasDiscount ? Math.round((1 - course.price / course.originalPrice!) * 100) : 0;
+
+  useEffect(() => {
+    if (replaced) {
+      compareRef.current?.focus();
+      setReplaced(false);
+    }
+  }, [replaced]);
 
   function handleMouseEnter() {
     setIsHovered(true);
@@ -80,7 +91,6 @@ function CourseCardComponent({
   }
 
   function toggleWishlist(e: React.MouseEvent) {
-    // The card is wrapped in a Link — stop the click from navigating away.
     e.preventDefault();
     e.stopPropagation();
     toggleWishlistId(course.id);
@@ -100,15 +110,11 @@ function CourseCardComponent({
   }, []);
 
   return (
-    <Link
-      href={dest}
-      aria-label={`View course: ${course.title}`}
-      className="group block relative rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sorobanlard-primary focus-visible:ring-offset-2"
-    >
+    <div className="group relative">
       <article
         data-course-card
         className={cn(
-          'card overflow-hidden transition-all duration-200',
+          'card relative overflow-hidden transition-all duration-200',
           isHovered && 'shadow-lifted -translate-y-0.5',
         )}
         onMouseEnter={handleMouseEnter}
@@ -171,7 +177,7 @@ function CourseCardComponent({
                 ? `Remove from wishlist: ${course.title}`
                 : `Add to wishlist: ${course.title}`
             }
-            className="absolute top-2.5 right-2.5 p-1.5 rounded-full bg-white/90 hover:bg-white shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-sorobanlard-primary"
+            className="absolute z-10 top-2.5 right-2.5 p-1.5 rounded-full bg-white/90 hover:bg-white shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-offset-1 focus:ring-sorobanlard-primary"
           >
             <Heart
               aria-hidden="true"
@@ -199,7 +205,13 @@ function CourseCardComponent({
         <div className="p-4">
           <p className="text-xs text-saffron-600 font-medium mb-1">{course.category}</p>
           <h3 className="text-sm font-semibold text-ink-900 mb-2 line-clamp-2 leading-snug">
-            {course.title}
+            <Link
+              href={dest}
+              aria-label={`View course: ${course.title}`}
+              className="after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-sorobanlard-primary"
+            >
+              {course.title}
+            </Link>
           </h3>
           <p className="text-xs text-ink-500 mb-3 truncate">
             {course.instructor?.name ?? 'SorobanLard Instructor'}
@@ -259,32 +271,43 @@ function CourseCardComponent({
             )}
           </div>
 
-          {/* Compare checkbox */}
-          {(() => {
-            const atLimit = compareCount >= MAX_COMPARE && !isComparing;
-            return (
-              <label
-                className={cn(
-                  'flex items-center gap-1.5 mt-3 text-xs select-none',
-                  atLimit ? 'text-ink-300 cursor-not-allowed' : 'text-ink-500 cursor-pointer',
-                )}
-                onClick={(e) => e.preventDefault()}
-              >
+          <div className="relative z-10 mt-3 text-xs text-ink-700">
+            {remaining === 0 && !isComparing ? (
+              <label className="block">
+                Comparison full. Choose a course to remove.
+                <select
+                  className="input mt-1 w-full text-sm"
+                  aria-label={`Replace a course with ${course.title}`}
+                  value=""
+                  onChange={(event) => {
+                    if (!event.target.value) return;
+                    replace(event.target.value, course);
+                    setReplaced(true);
+                  }}
+                >
+                  <option value="">Replace with this course…</option>
+                  {compared.map((item) => (
+                    <option key={item.id} value={item.id}>{item.title}</option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <label className="flex cursor-pointer items-center gap-1.5">
                 <input
+                  ref={compareRef}
                   type="checkbox"
                   checked={isComparing}
-                  disabled={atLimit}
                   onChange={toggleCompare}
-                  className="accent-saffron-500 disabled:opacity-40"
+                  className="accent-saffron-500"
                   aria-label={`Compare ${course.title}`}
                 />
-                {atLimit ? `Max ${MAX_COMPARE} reached` : 'Compare'}
+                Compare · {remaining} {remaining === 1 ? 'slot' : 'slots'} left
               </label>
-            );
-          })()}
+            )}
+          </div>
         </div>
       </article>
-    </Link>
+    </div>
   );
 }
 
