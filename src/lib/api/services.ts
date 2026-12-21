@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
 import type {
   ApiResponse,
+  Gift,
   PaginatedResponse,
   Course,
   Enrollment,
@@ -686,6 +687,30 @@ export const promoCodesApi = {
       code,
       courseId,
     });
+    return data.data;
+  },
+};
+
+// ----------------------------------------------------------
+// Gifts
+// ----------------------------------------------------------
+export const giftsApi = {
+  create: async (payload: {
+    courseId: string;
+    recipientEmail: string;
+    message?: string;
+    deliveryDate: string;
+  }): Promise<Gift> => {
+    const { data } = await apiClient.post<ApiResponse<Gift>>('/gifts', payload);
+    return data.data;
+  },
+  // Keep claim secrets out of API URLs and access logs.
+  getByToken: async (token: string): Promise<Gift> => {
+    const { data } = await apiClient.post<ApiResponse<Gift>>('/gifts/lookup', { token });
+    return data.data;
+  },
+  claim: async (token: string): Promise<Gift> => {
+    const { data } = await apiClient.post<ApiResponse<Gift>>('/gifts/claim', { token });
     return data.data;
   },
 };

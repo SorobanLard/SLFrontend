@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Heart, ShoppingCart, Trash2 } from 'lucide-react';
 import { coursesApi } from '@/lib/api/services';
@@ -17,6 +18,28 @@ type BulkAction = 'move' | 'clear';
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 export default function WishlistPage() {
+  return (
+    <Suspense fallback={<p role="status">Loading wishlist…</p>}>
+      <WishlistContent />
+    </Suspense>
+  );
+}
+
+function WishlistContent() {
+  const params = useSearchParams();
+  const category = params.get('category') ?? '';
+  const level = params.get('level') ?? '';
+  const sort = params.get('sort') === 'title' ? 'title' : 'recent';
+
+  function updateFilters(changes: Record<string, string>) {
+    const url = new URL(window.location.href);
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    }
+    window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+  }
+
   const courseIds      = useWishlistStore((state) => state.courseIds);
   const removeFromList = useWishlistStore((state) => state.remove);
   const clearWishlist  = useWishlistStore((state) => state.clear);
@@ -38,7 +61,6 @@ export default function WishlistPage() {
 
     const missing = courseIds.filter((id) => !requested.current.has(id));
     if (missing.length === 0) { setLoading(false); return; }
-    missing.forEach((id) => requested.current.add(id));
 
     let cancelled = false;
     setLoading(true);
@@ -52,6 +74,7 @@ export default function WishlistPage() {
     )
       .then((results) => {
         if (cancelled) return;
+        missing.forEach((id) => requested.current.add(id));
         setCourses((prev) => {
           const next = { ...prev };
           results.forEach((entry) => { if (entry) next[entry[0]] = entry[1]; });
@@ -65,6 +88,15 @@ export default function WishlistPage() {
 
   // Driven by the store's order so un-hearting a card removes it immediately.
   const saved        = courseIds.map((id) => courses[id]).filter(Boolean) as Course[];
+  const categories = Array.from(new Set(saved.map((c) => c.category).filter(Boolean))).sort();
+  const levels = Array.from(new Set(saved.map((c) => c.level).filter(Boolean))).sort();
+  const visible = saved.filter((c) =>
+    (!category || c.category === category) && (!level || c.level === level),
+  );
+  // The store appends new IDs. Only reorder the filtered copy.
+  if (sort === 'title') visible.sort((a, b) => a.title.localeCompare(b.title));
+  else visible.reverse();
+
   const unavailable  = hydrated && !loading ? courseIds.length - saved.length : 0;
   const bulkDisabled = !hydrated || loading || bulkAction !== null;
 
@@ -190,8 +222,39 @@ export default function WishlistPage() {
         </div>
       ) : (
         <>
+          <div className="mb-5 flex flex-wrap items-end gap-4">
+            <label className="text-sm">Sort by
+              <select className="input mt-1 block" value={sort}
+                onChange={(e) => updateFilters({ sort: e.target.value })}>
+                <option value="recent">Recently added</option>
+                <option value="title">Title A–Z</option>
+              </select>
+            </label>
+            {[
+              { key: 'category', label: 'Category', value: category, options: categories },
+              { key: 'level', label: 'Level', value: level, options: levels },
+            ].map(({ key, label, value, options }) => (
+              <label key={key} className="text-sm">{label}
+                <select className="input mt-1 block" value={value}
+                  onChange={(e) => updateFilters({ [key]: e.target.value })}>
+                  <option value="">All</option>
+                  {value && !options.includes(value) && <option value={value}>{value}</option>}
+                  {options.map((item) => <option key={item} value={item}>{item}</option>)}
+                </select>
+              </label>
+            ))}
+            {(category || level) && (
+              <button type="button" className="text-sm underline"
+                onClick={() => updateFilters({ category: '', level: '' })}>
+                Clear filters
+              </button>
+            )}
+          </div>
+          <p role="status" className="mb-4 text-sm text-ink-500">
+            {visible.length ? plural(visible.length, 'course') : 'No matching courses.'}
+          </p>
           <div className="course-grid">
-            {saved.map((course) => (
+            {visible.map((course) => (
               <CourseCard key={course.id} course={course} />
             ))}
           </div>

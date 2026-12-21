@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Award, ExternalLink, Copy, CheckCircle2 } from 'lucide-react';
 import { certificatesApi } from '@/lib/api/services';
@@ -8,11 +8,16 @@ import { formatDate, shortAddress, copyToClipboard } from '@/lib/utils';
 import type { Certificate } from '@/types';
 import { SocialShare } from '@/components/ui/SocialShare';
 import { Breadcrumb } from '@/components/ui';
+import { useToastContext } from '@/components/ui/ToastProvider';
+
+const COPY_FEEDBACK_MS = 2000;
 
 export default function CertificatesPage() {
+  const toast = useToastContext();
   const [certificates, setCertificates] = useState<Certificate[]>([]);
   const [loading,      setLoading]      = useState(true);
   const [copied,       setCopied]       = useState<string | null>(null);
+  const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     certificatesApi.getMy()
@@ -21,10 +26,32 @@ export default function CertificatesPage() {
       .finally(() => setLoading(false));
   }, []);
 
+  useEffect(() => () => {
+    if (resetTimer.current) clearTimeout(resetTimer.current);
+  }, []);
+
   const handleCopy = async (id: string) => {
-    await copyToClipboard(`${window.location.origin}/certificates/${id}`);
+    try {
+      await copyToClipboard(`${window.location.origin}/certificates/${id}`);
+    } catch {
+      toast.error({
+        title: 'Could not copy link',
+        description: 'Copy the verification link manually from your browser.',
+      });
+      return;
+    }
+
     setCopied(id);
-    setTimeout(() => setCopied(null), 2000);
+    if (resetTimer.current) clearTimeout(resetTimer.current);
+    resetTimer.current = setTimeout(() => {
+      setCopied(null);
+      resetTimer.current = null;
+    }, COPY_FEEDBACK_MS);
+
+    toast.success({
+      title: 'Verification link copied',
+      description: 'The certificate verification link is on your clipboard.',
+    });
   };
 
   if (loading) return <div className="animate-pulse space-y-3">
@@ -92,7 +119,9 @@ export default function CertificatesPage() {
                   <div className="flex flex-col gap-3">
                     <div className="flex items-center gap-2 flex-wrap">
                       <button
+                        type="button"
                         onClick={() => handleCopy(cert.id)}
+                        aria-label={`Copy verification link for ${cert.courseTitle}`}
                         className="btn-secondary text-xs"
                       >
                         {copied === cert.id

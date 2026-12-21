@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { takeGiftReturn } from '@/lib/gift-claim-return';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -59,9 +60,21 @@ type FreighterProbeState = 'checking' | 'not_installed' | 'installed';
  * probe without a full page reload. If present it shows a "Connect Wallet"
  * button that runs the nonce-sign auth flow.
  */
-function WalletConnectSection() {
+function useLoginRedirect() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  return () => {
+    const giftReturn = searchParams.get('giftReturn');
+    if (giftReturn) {
+      router.replace(takeGiftReturn(giftReturn) ?? '/dashboard');
+      return;
+    }
+    router.push(searchParams.get('callbackUrl') ?? '/dashboard');
+  };
+}
+
+function WalletConnectSection() {
+  const finishLogin = useLoginRedirect();
   const setAuth = useAuthStore((state) => state.setAuth);
 
   const [probe, setProbe]         = useState<FreighterProbeState>('checking');
@@ -107,8 +120,7 @@ function WalletConnectSection() {
       });
 
       setAuth(address, accessToken, user);
-      const callbackUrl = searchParams.get('callbackUrl');
-      router.push(callbackUrl ?? '/dashboard');
+      finishLogin();
     } catch (err: any) {
       if (!mountedRef.current) return;
       const raw: string = err?.message ?? '';
@@ -213,8 +225,7 @@ function WalletConnectSection() {
 }
 
 function LoginForm() {
-  const router = useRouter();
-  const searchParams = useSearchParams();
+  const finishLogin = useLoginRedirect();
   const setAuth = useAuthStore((state) => state.setAuth);
   const [showPassword, setShowPassword] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -245,8 +256,7 @@ function LoginForm() {
       const address = user.stellarAddress ?? user.email ?? user.id;
       setAuth(address, accessToken, user, values.rememberMe);
 
-      const callbackUrl = searchParams.get('callbackUrl');
-      router.push(callbackUrl ?? '/dashboard');
+      finishLogin();
     } catch (error) {
       if (error instanceof AxiosError) {
         const message =

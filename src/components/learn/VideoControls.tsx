@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
-  Play, Pause, Volume2, VolumeX, Maximize, Minimize, Subtitles, Settings,
+  Play, Pause, Volume2, VolumeX, Maximize, Minimize, Subtitles, Settings, Keyboard,
 } from 'lucide-react';
 import { cn, formatDuration } from '@/lib/utils';
 import { KeyboardShortcutsModal } from './KeyboardShortcutsModal';
@@ -57,6 +57,19 @@ export function VideoControls({
 }: VideoControlsProps) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const keyboardBtnRef = useRef<HTMLButtonElement>(null);
+
+  // Open the shortcuts modal with "?" unless the user is typing in a form control
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '?') return;
+      const el = document.activeElement as HTMLElement | null;
+      if (el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable)) return;
+      e.preventDefault();
+      setShortcutsOpen(true);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const [qualityOpen, setQualityOpen] = useState(false);
   const qualityRef = useRef<HTMLDivElement>(null);
   const availableQualities = QUALITY_LEVELS.filter(
@@ -249,6 +262,19 @@ export function VideoControls({
             />
           </span>
           Autoplay
+        </button>
+
+        {/* Keyboard shortcuts */}
+        <button
+          ref={keyboardBtnRef}
+          onClick={() => setShortcutsOpen(true)}
+          className="flex items-center gap-1 text-white hover:text-saffron-300 transition-colors p-1 text-xs"
+          aria-label="Keyboard shortcuts (press ?)"
+          title="Keyboard shortcuts (?)"
+          aria-haspopup="dialog"
+        >
+          <Keyboard className="w-4 h-4" aria-hidden="true" />
+          <kbd className="hidden sm:inline rounded border border-white/30 px-1 font-mono">?</kbd>
         </button>
 
         {/* Fullscreen */}

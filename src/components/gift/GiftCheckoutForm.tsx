@@ -57,6 +57,7 @@ export function GiftCheckoutForm({
         <input
           id="recipientEmail"
           type="email"
+          required
           autoComplete="off"
           placeholder="friend@example.com"
           aria-invalid={!!errors.recipientEmail}
@@ -113,12 +114,13 @@ export function GiftCheckoutForm({
             <span className="font-normal text-ink-400">(optional)</span>
           </span>
         </label>
+        <p id="message-hint" className="mb-1 text-xs text-ink-500">Up to 500 characters.</p>
         <textarea
           id="message"
           rows={4}
           placeholder="Write a short note to your recipient…"
           aria-invalid={!!errors.message}
-          aria-describedby={errors.message ? 'message-error' : undefined}
+          aria-describedby={errors.message ? 'message-hint message-error' : 'message-hint'}
           className={cn(
             'textarea',
             errors.message && 'border-red-400 bg-red-50/40 focus:border-red-400',

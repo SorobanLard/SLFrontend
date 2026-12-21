@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { CourseCard } from '@/components/courses/CourseCard';
 import { CourseCardSkeleton } from '@/components/courses/CourseCardSkeleton';
+import { useReducedMotion } from '@/lib/hooks/use-reduced-motion';
 import type { Course } from '@/types';
 
 interface CourseCarouselProps {
@@ -42,6 +43,8 @@ export function CourseCarousel({
 }: CourseCarouselProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const firstItemRef = useRef<HTMLDivElement>(null);
+  const { prefersReducedMotion } = useReducedMotion();
+  const scrollBehavior: ScrollBehavior = prefersReducedMotion ? 'auto' : 'smooth';
 
   const [canScrollPrev, setCanScrollPrev] = useState(false);
   const [canScrollNext, setCanScrollNext] = useState(false);
@@ -97,14 +100,14 @@ export function CourseCarousel({
     const el = scrollerRef.current;
     if (!el) return;
     const step = (firstItemRef.current?.offsetWidth ?? el.clientWidth) + GAP_PX;
-    el.scrollBy({ left: step * direction, behavior: 'smooth' });
+    el.scrollBy({ left: step * direction, behavior: scrollBehavior });
   }
 
   function scrollToDot(index: number) {
     const el = scrollerRef.current;
     if (!el) return;
     const step = (firstItemRef.current?.offsetWidth ?? el.clientWidth) + GAP_PX;
-    el.scrollTo({ left: step * index, behavior: 'smooth' });
+    el.scrollTo({ left: step * index, behavior: scrollBehavior });
   }
 
   // Manual interaction (arrow click, dot click, swipe) permanently stops autoplay.
@@ -129,8 +132,10 @@ export function CourseCarousel({
   );
 
   // Autoplay: advance one card at a time, looping back to the start.
+  // Disabled entirely when the user prefers reduced motion — manual controls
+  // (arrows, dots, swipe) remain available so the content is never hidden.
   useEffect(() => {
-    if (!autoplay || loading || userInteracted || isHovering) return;
+    if (!autoplay || loading || userInteracted || isHovering || prefersReducedMotion) return;
     if (courses.length <= 1) return;
 
     const id = window.setInterval(() => {
@@ -139,14 +144,23 @@ export function CourseCarousel({
       const step = (firstItemRef.current?.offsetWidth ?? el.clientWidth) + GAP_PX;
       const maxScroll = el.scrollWidth - el.clientWidth;
       if (el.scrollLeft >= maxScroll - 4) {
-        el.scrollTo({ left: 0, behavior: 'smooth' });
+        el.scrollTo({ left: 0, behavior: scrollBehavior });
       } else {
-        el.scrollBy({ left: step, behavior: 'smooth' });
+        el.scrollBy({ left: step, behavior: scrollBehavior });
       }
     }, autoplayInterval);
 
     return () => window.clearInterval(id);
-  }, [autoplay, autoplayInterval, loading, userInteracted, isHovering, courses.length]);
+  }, [
+    autoplay,
+    autoplayInterval,
+    loading,
+    userInteracted,
+    isHovering,
+    prefersReducedMotion,
+    scrollBehavior,
+    courses.length,
+  ]);
 
   // Touch swipe handlers — horizontal swipes navigate, vertical swipes scroll the page.
   function handleTouchStart(e: React.TouchEvent<HTMLDivElement>) {
@@ -243,7 +257,10 @@ export function CourseCarousel({
             ref={scrollerRef}
             onTouchStart={handleTouchStart}
             onTouchEnd={handleTouchEnd}
-            className="flex gap-4 overflow-x-auto no-scrollbar snap-x snap-mandatory scroll-smooth pb-1 -mx-1 px-1"
+            className={cn(
+              'flex gap-4 overflow-x-auto no-scrollbar snap-x snap-mandatory pb-1 -mx-1 px-1',
+              prefersReducedMotion ? 'scroll-auto' : 'scroll-smooth',
+            )}
           >
             {loading
               ? Array.from({ length: skeletonCount }).map((_, i) => (

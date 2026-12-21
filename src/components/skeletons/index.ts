@@ -6,3 +6,4 @@ export {
   CourseGridSkeleton,
 } from './DashboardSkeleton';
 export { CourseDetailSkeleton } from './CourseDetailSkeleton';
+export { CertificateVerifySkeleton } from './CertificateVerifySkeleton';
