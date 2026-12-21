@@ -270,6 +270,7 @@ export function LearnSidebar({
                           role="option"
                           aria-selected={isCurrent}
                           aria-current={isCurrent ? 'true' : undefined}
+                          data-completed={isCompleted || undefined}
                           className={cn(
                             'flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sorobanlard-primary',
                             isCurrent
@@ -278,7 +279,7 @@ export function LearnSidebar({
                           )}
                         >
                           {isCompleted ? (
-                            <Check className="h-4 w-4 flex-shrink-0 text-emerald-500" />
+                            <Check className="h-4 w-4 flex-shrink-0 text-emerald-500" aria-hidden="true" data-testid="lesson-completed-icon" />
                           ) : (
                             <Play
                               className={cn(
@@ -299,6 +300,7 @@ export function LearnSidebar({
                           >
                             {highlightMatch(lesson.title)}
                           </span>
+                          {isCompleted && <span className="sr-only">(completed)</span>}
                           {lesson.videoDuration && lesson.videoDuration > 0 && (
                             <span className="flex items-center gap-1 flex-shrink-0 text-xs text-ink-400">
                               <Clock className="h-3 w-3" />
