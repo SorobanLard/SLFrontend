@@ -5,27 +5,44 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Gift, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import { giftsApi } from '@/lib/api/services';
-import { useAuthStore } from '@/lib/hooks/use-auth-store';
+import { isAxiosError } from 'axios';
+import { saveGiftReturn } from '@/lib/gift-claim-return';
+import { detectAddressMismatch, useAuthStore } from '@/lib/hooks/use-auth-store';
 import { useToast } from '@/lib/hooks/use-toast';
 import type { Gift as GiftType } from '@/types';
 
-type PageState = 'loading' | 'ready' | 'claiming' | 'claimed' | 'error';
+type ClaimGift = GiftType & { recipientStellarAddress?: string };
+
+type PageState = 'loading' | 'ready' | 'claiming' | 'claimed' | 'error' | 'mismatch' | 'signIn';
+
+function failureState(error: unknown): PageState {
+  const response = isAxiosError(error) ? error.response : undefined;
+  if (response?.status === 401) return 'signIn';
+  const code = response?.data?.code ?? response?.data?.error?.code;
+  return ['WALLET_MISMATCH', 'ACCOUNT_MISMATCH', 'RECIPIENT_MISMATCH', 'GIFT_RECIPIENT_MISMATCH']
+    .includes(code) ? 'mismatch' : 'error';
+}
 
 export default function GiftClaimPage() {
   const { token } = useParams<{ token: string }>();
   const router = useRouter();
   const toast = useToast();
-  const { isConnected } = useAuthStore();
+  const { isConnected, accountMismatch, address, user, logout } = useAuthStore();
 
   const [state, setState] = useState<PageState>('loading');
-  const [gift, setGift] = useState<GiftType | null>(null);
+  const [gift, setGift] = useState<ClaimGift | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
     if (!token) return;
+    let active = true;
+    setState('loading');
+    setGift(null);
+    setErrorMsg('');
     giftsApi
       .getByToken(token)
       .then((g) => {
+        if (!active) return;
         setGift(g);
         if (g.status === 'CLAIMED') {
           setState('claimed');
@@ -37,16 +54,39 @@ export default function GiftClaimPage() {
         }
       })
       .catch((err: unknown) => {
-        setErrorMsg(err instanceof Error ? err.message : 'Gift not found.');
-        setState('error');
+        if (!active) return;
+        setErrorMsg('Unable to load this gift. Please reopen the original link.');
+        setState(failureState(err));
       });
+    return () => { active = false; };
   }, [token]);
 
-  const handleClaim = async () => {
-    if (!isConnected) {
-      router.push(`/login?callbackUrl=${encodeURIComponent(`/gift/claim/${token}`)}`);
+  const recipient = gift?.recipientEmail?.trim().toLowerCase();
+  const email = user?.email?.trim().toLowerCase();
+  const mismatch = state === 'mismatch' || (state === 'ready' && (
+    accountMismatch || (isConnected && (
+      detectAddressMismatch(address, user?.stellarAddress) ||
+      detectAddressMismatch(address, gift?.recipientStellarAddress) ||
+      Boolean(recipient && email && recipient !== email)
+    ))
+  ));
+
+  const signIn = () => {
+    const id = saveGiftReturn(token);
+    if (!id) {
+      toast.error({
+        title: 'Cannot save your claim in this tab',
+        description: 'Keep the original gift link and reopen it after signing in.',
+      });
       return;
     }
+    logout();
+    router.replace(`/login?giftReturn=${id}`);
+  };
+
+  const handleClaim = async () => {
+    if (mismatch || state !== 'ready') return;
+    if (!isConnected) return signIn();
     setState('claiming');
     try {
       await giftsApi.claim(token);
@@ -56,12 +96,29 @@ export default function GiftClaimPage() {
         description: 'The gifted course has been added to your dashboard.',
       });
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Failed to claim gift.';
-      setErrorMsg(message);
-      setState('error');
-      toast.error({ title: 'Claim failed', description: message });
+      setErrorMsg('Unable to claim this gift. Please reopen the original link and try again.');
+      setState(failureState(err));
     }
   };
+
+  if (mismatch || state === 'signIn') {
+    return (
+      <main className="mx-auto max-w-md px-4 py-20 text-center">
+        <h1 className="text-2xl font-bold">
+          {mismatch ? 'This gift is for a different account' : 'Sign in to continue'}
+        </h1>
+        <p role="alert" className="my-5">
+          {mismatch
+            ? 'The connected wallet or account does not match the recipient. Switch to the recipient’s wallet and sign in with the account that received this gift.'
+            : 'Sign in with the account that received this gift.'}
+        </p>
+        <p className="mb-5 text-sm">Return in this tab within 10 minutes, or reopen your original gift link.</p>
+        <button type="button" className="btn-primary px-6 py-3" onClick={signIn}>
+          {isConnected || accountMismatch ? 'Log out and reconnect' : 'Sign in'}
+        </button>
+      </main>
+    );
+  }
 
   // ── Loading ────────────────────────────────────────────────────────────
   if (state === 'loading') {
